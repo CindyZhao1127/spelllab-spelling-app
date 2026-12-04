@@ -66,6 +66,7 @@ class FakeAudioContext {
   resume(){ this.state = 'running'; }
 }
 const local = new Map(), scheduled = [], spoken = [], fetchCalls = [], beacons = [], downloads = [];
+let cancelCount = 0;
 function fakeFetch(url, opt){
   const p = String(url).split('/api/')[1] || '';
   fetchCalls.push({path:p, body:opt && opt.body, keepalive:!!(opt && opt.keepalive)});
@@ -104,7 +105,8 @@ const sandbox = {
 };
 sandbox.window = {
   __SPELLLAB_DESKTOP__: {mode:'http', version:'1.0.0', port:8790, base:'/api'},
-  speechSynthesis: { getVoices: () => [], cancel(){}, speak(u){ spoken.push(u.text); } },
+  speechSynthesis: { getVoices: () => [], cancel(){ cancelCount++; },
+    speak(u){ spoken.push(u.text); }, pending:false, speaking:false, resume(){} },
   AudioContext: FakeAudioContext,
   addEventListener(){}
 };
@@ -2620,6 +2622,368 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
     assert(o.hidden==='' && o.nowHidden===true, '关闭时卡片应隐藏音标');
     assert(o.missing==='' && o.legacy===true, '未收录词应不显示，老存档默认开启');
     return '英美音标 '+o.uk+' / '+o.us+' · 卡片开关与老存档兼容';
+  });
+
+  check('整体词库复习：间隔升级、答错回炉、一键毕业与老存档迁移', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var oldStats=JSON.parse(JSON.stringify(state.wordStats));
+      var oldSet=JSON.parse(JSON.stringify(state.settings));
+      var en='zzwbtest';
+      state.wordStats[en]={m:0,ok:0,bad:0};
+      var a=wbSchedule(en,'测试',true,false), d1=a.due;
+      var b=wbSchedule(en,'测试',true,false), d2=b.due, boxB=b.box;
+      var c=wbSchedule(en,'测试',true,false), d3=c.due, boxC=c.box;
+      var wrong=wbSchedule(en,'测试',false,false);
+      var wrongDue=wrong.due===today(), wrongBox=wrong.box, wrongDone=!!wrong.done;
+      var peek=wbSchedule(en,'测试',true,true), peekBox=peek.box;
+      var grad=wbToggleGraduate(en);
+      var isGrad=!!grad.done, noDue=grad.due==='', gradM=grad.m;
+      var undo=wbToggleGraduate(en);
+      var isBack=!undo.done && undo.due===today();
+      var legacy=normalizeState({wordStats:{oldword:{m:3,ok:3,bad:0}}});
+      var lw=legacy.wordStats.oldword;
+      var clamp=normalizeState({settings:{dailyNewWords:9999}}).settings.dailyNewWords;
+      var zero=normalizeState({settings:{dailyNewWords:0}}).settings.dailyNewWords;
+      state.wordStats=oldStats; state.settings=oldSet;
+      return {d1:d1,d2:d2,d3:d3,boxB:boxB,boxC:boxC,
+              wrongDue:wrongDue,wrongBox:wrongBox,wrongDone:wrongDone,peekBox:peekBox,
+              isGrad:isGrad,noDue:noDue,gradM:gradM,isBack:isBack,
+              legacyDue:lw.due===today(),legacyBox:lw.box,clamp:clamp,zero:zero};
+    })())`));
+    const dn=s=>{const a=String(s).split('-').map(Number);return a[0]*10000+a[1]*100+a[2];};
+    assert(dn(o.d1)<dn(o.d2) && dn(o.d2)<dn(o.d3), '复习间隔应逐级拉长：'+JSON.stringify(o));
+    assert(o.boxC===3 && o.wrongBox===0 && o.wrongDue && !o.wrongDone, '答错应回到当天重练');
+    assert(o.peekBox===0, '看答案不应升级复习档位');
+    assert(o.isGrad && o.noDue && o.gradM===3 && o.isBack, '毕业标记应可点击撤销');
+    assert(o.legacyDue && o.legacyBox===2, '老存档 m>=2 的词应从今天进入复习');
+    assert(o.clamp===500 && o.zero===0, '每日新词设置应夹取到 0..500');
+    return '1/2/4/7/15/30 天间隔 · 答错当天回炉 · 一键毕业可撤销 · 老词自动迁移';
+  });
+
+  check('整体词库取词：到期旧词与当天新词交替，超额后不再取新词', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var oldStats=JSON.parse(JSON.stringify(state.wordStats));
+      var oldSet=JSON.parse(JSON.stringify(state.settings));
+      var oldRnd=Math.random;
+      state.wordStats={}; state.settings.dailyNewWords=2;
+      state.wordStats.dueA={m:1,ok:1,bad:0,learnedAt:'2000-1-1',box:1,due:'2000-1-1'};
+      state.wordStats.dueB={m:1,ok:1,bad:0,learnedAt:'2000-1-1',box:1,due:'2000-1-1'};
+      state.wordStats.later={m:2,ok:2,bad:0,learnedAt:today(),box:2,due:'2999-1-1'};
+      state.wordStats.grad={m:3,ok:6,bad:0,learnedAt:'2000-1-1',box:6,due:'',done:true};
+      var list=[['dueA','A'],['dueB','B'],['freshA','新A'],['freshB','新B'],['freshC','新C'],['later','未到期'],['grad','毕业']];
+      var stats=wbUnitStats({words:list});
+      var k=0;
+      Math.random=function(){ k++; return (Math.floor((k-1)/2)%2)?0.8:0.2; };
+      var picks=[];
+      for(var i=0;i<8;i++){ var ix=wbPickWord(list,picks[picks.length-1]||''); picks.push(list[ix][0]); }
+      state.wordStats.freshA={m:1,ok:1,bad:0,learnedAt:today(),box:1,due:dateShift(today(),1)};
+      state.wordStats.freshB={m:1,ok:1,bad:0,learnedAt:today(),box:1,due:dateShift(today(),1)};
+      state.settings.dailyNewWords=1;
+      var after=[];
+      for(var j=0;j<6;j++){ var iy=wbPickWord(list,after[after.length-1]||''); after.push(list[iy][0]); }
+      Math.random=oldRnd;
+      state.wordStats=oldStats; state.settings=oldSet;
+      return {picks:picks,after:after,stats:stats};
+    })())`));
+    assert(o.picks.some(x=>/^due/.test(x)) && o.picks.some(x=>/^fresh/.test(x)),
+      '到期旧词和当天新词都应出现：'+JSON.stringify(o.picks));
+    assert(o.picks.indexOf('grad')<0 && o.picks.indexOf('later')<0,
+      '已毕业 / 未到期词不应优先出现：'+JSON.stringify(o.picks));
+    assert(o.after.indexOf('freshC')<0, '新词配额用完后不应再取新词：'+JSON.stringify(o.after));
+    assert(o.stats.total===7 && o.stats.fresh===3 && o.stats.due===2 &&
+      o.stats.graduated===1 && o.stats.learning===1, '单元进度快照不对：'+JSON.stringify(o.stats));
+    return '到期词与新词交替 · 配额满后只复习旧词 · 进度四档齐全';
+  });
+
+  check('整体词库卡片：标记已学会按钮、三色进度条与每日新词下拉', () => {
+    assert(/id="btnWordGraduate"/.test(html), '单词卡缺少「已学会」按钮');
+    assert(/id="wordPlanBar"/.test(html) && /id="wpDue"/.test(html), '单词卡缺少复习进度条');
+    assert(/id="dailyNewSel"/.test(html), '练习设置缺少每日新词下拉');
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var oldF=JSON.parse(JSON.stringify(state.filter)),oldM=mode,oldW=wordCur;
+      var oldStats=JSON.parse(JSON.stringify(state.wordStats));
+      state.filter={stageId:'all',gradeId:'all',bookId:'b_wb_primary',volumeId:'all'};
+      unitPos=0; wordCur=null; mode='word';
+      pickWord();
+      var en=wordCur[0], btn=$('btnWordGraduate');
+      var visible=!btn.hidden, label=btn.textContent;
+      var handler=btn.listeners.click&&btn.listeners.click[0];
+      if(handler) handler();
+      var st=state.wordStats[en];
+      var done=!!(st&&st.done), noDue=!!(st&&st.due===''), label2=btn.textContent;
+      if(handler) handler();
+      var undone=!state.wordStats[en].done;
+      state.filter=oldF; mode=oldM; wordCur=oldW; state.wordStats=oldStats;
+      return {visible:visible,label:label,done:done,noDue:noDue,label2:label2,undone:undone,hasHandler:!!handler};
+    })())`));
+    assert(o.visible && /已学会/.test(o.label) && o.hasHandler, '词库卡片应显示「已学会」按钮且可点击');
+    assert(o.done && o.noDue && /已掌握/.test(o.label2) && o.undone, '点击应标记毕业并再次点击撤销');
+    return '卡片一键标记掌握 / 撤销 · 三色进度条 · 每日新词下拉';
+  });
+
+  check('单词例句：内置英中对照，练习中展开算提示、答对后自动展示', () => {
+    assert(/id="btnWordExample"/.test(html), '单词卡缺少例句按钮');
+    assert(/id="wordExampleBox"/.test(html), '单词卡缺少例句框');
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var ex=wordExamples('cancel',3), miss=wordExamples('zzzz-not-a-word');
+      var markup=wordExampleHTML('cancel',3);
+      var oldW=wordCur, oldSolved=wordSolved, oldAssisted=wordAssisted;
+      wordCur=['cancel','取消']; wordSolved=false; wordAssisted=false;
+      var btn=$('btnWordExample'), handler=btn.listeners.click&&btn.listeners.click[0];
+      if(handler) handler();
+      var opened=!$('wordExampleBox').hidden, assisted=wordAssisted;
+      var title=$('wordExampleTitle').textContent;
+      if(handler) handler();
+      var hiddenAgain=$('wordExampleBox').hidden;
+      wordAssisted=false; wordSolved=true;
+      var auto=showWordExamples('cancel',false), autoAssisted=wordAssisted;
+      var autoTitle=$('wordExampleTitle').textContent;
+      wordCur=oldW; wordSolved=oldSolved; wordAssisted=oldAssisted;
+      return {count:ex.length,miss:miss.length,markup:markup,opened:opened,assisted:assisted,
+              title:title,hiddenAgain:hiddenAgain,auto:auto,autoAssisted:autoAssisted,
+              autoTitle:autoTitle,hasHandler:!!handler};
+    })())`));
+    assert(o.count>0 && o.count<=3 && o.miss===0, '例词条数 / 未收录处理不对：'+JSON.stringify(o));
+    assert(o.markup.indexOf('cancel')>=0 && /[\u4e00-\u9fff]/.test(o.markup) && /CC BY/.test(o.markup),
+      '例句应含英文、中文和来源署名');
+    assert(o.hasHandler && o.opened && o.assisted && /提示/.test(o.title) && o.hiddenAgain,
+      '练习中展开例句应记提示并可收起：'+JSON.stringify(o));
+    assert(o.auto && !o.autoAssisted && !/提示/.test(o.autoTitle),
+      '答后展示例句不应再记为提示：'+JSON.stringify(o));
+    return '内置英中例句（每词最多 3 句）· 练习中算提示 · 答后自动展开';
+  });
+
+  /* ---------------- 家长可配置的中奖规则 ---------------- */
+  check('中奖规则可配置：每天中奖次数用满后必为「谢谢参与」', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      state.lottery=clone(DEFAULT_LOTTERY);
+      state.lottery.cost=1; state.plan.points=1000;
+      state.lottery.dailyWinLimit=2; state.lottery.doubleAfterWin=0;
+      state.lottery.prizes=[{id:'a',name:'贴纸',prob:100,autoRedeem:false}];
+      var r1=drawLottery(), r2=drawLottery(), r3=drawLottery();
+      renderLottery();
+      return {w1:r1.realWin,w2:r2.realWin,w3:r3.realWin,i3:r3.index,
+        wins:state.lottery.daily.wins,cap:r3.winCap,cost:r3.cost,
+        sel:$('dailyWinLimitSel').value};
+    })())`));
+    assert(o.w1 === true && o.w2 === true && o.w3 === false && o.i3 === -1,
+      '每天中奖次数上限未生效: ' + JSON.stringify(o));
+    assert(o.wins === 2 && o.cap === 2 && o.cost === 1 && o.sel === '2',
+      '中奖计数 / 不翻倍配置未同步: ' + JSON.stringify(o));
+    newLotteryDay(); run('state.lottery=clone(DEFAULT_LOTTERY); state.plan.points=1000;');
+    return '每天 2 次中奖 · 第 3 次必谢谢参与 · 不翻倍仍按基础分';
+  });
+
+  check('中奖规则可配置：翻倍起点与「不翻倍」', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      state.lottery=clone(DEFAULT_LOTTERY);
+      state.lottery.cost=2; state.plan.points=1000;
+      state.lottery.dailyWinLimit=3; state.lottery.doubleAfterWin=2;
+      state.lottery.prizes=[{id:'a',name:'奖',prob:100,autoRedeem:false}];
+      var c0=lotteryCostNow();
+      var r1=drawLottery(), c1=lotteryCostNow();
+      var r2=drawLottery(), c2=lotteryCostNow();
+      state.lottery.prizes=[{id:'x',name:'空',prob:0}];
+      var before=state.plan.points, r3=drawLottery(), spent3=before-state.plan.points;
+      var c3=lotteryCostNow();
+      state.lottery.doubleAfterWin=0;
+      state.lottery.daily={date:today(),draws:4,won:true,afterWin:4,wins:2,afterDouble:4};
+      var cNever=lotteryCostNow();
+      renderLottery();
+      return {c0:c0,c1:c1,c2:c2,spent3:spent3,c3:c3,cNever:cNever,
+        doubled:r3.doubled,real3:r3.realWin,sel:$('doubleAfterSel').value,
+        rule:$('lotteryRuleText').innerHTML};
+    })())`));
+    assert(o.c0 === 2 && o.c1 === 2, '第 1 次中奖后就提前翻倍了: ' + JSON.stringify(o));
+    assert(o.c2 === 4 && o.spent3 === 4 && o.c3 === 8 && o.doubled === true,
+      '第 2 次中奖后未逐次翻倍: ' + JSON.stringify(o));
+    assert(o.real3 === false && o.cNever === 2 && o.sel === '0' && /不翻倍/.test(o.rule),
+      '不翻倍配置未生效: ' + JSON.stringify(o));
+    newLotteryDay(); run('state.lottery=clone(DEFAULT_LOTTERY); state.plan.points=1000;');
+    return '第 2 次中奖后 2 倍→4 倍 · 设为不翻倍恒按基础分';
+  });
+
+  check('中奖规则：老存档补齐新计数、配置钳制且全孩子共享', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var s=normalizeState({lottery:{dailyWinLimit:99,doubleAfterWin:99,
+        daily:{date:today(),draws:-3,won:true,afterWin:7}}});
+      var s2=normalizeState({lottery:{}});
+      var shared=PROFILE_LOTTERY_SHARED.indexOf('dailyWinLimit')>=0 &&
+        PROFILE_LOTTERY_SHARED.indexOf('doubleAfterWin')>=0;
+      var snap=profilePickChild(state);
+      return {cap:s.lottery.dailyWinLimit,th:s.lottery.doubleAfterWin,
+        wins:s.lottery.daily.wins,after:s.lottery.daily.afterDouble,
+        draws:s.lottery.daily.draws,cap2:s2.lottery.dailyWinLimit,
+        th2:s2.lottery.doubleAfterWin,wins2:s2.lottery.daily.wins,
+        after2:s2.lottery.daily.afterDouble,shared:shared,
+        childHas:snap.lottery && snap.lottery.dailyWinLimit!==undefined};
+    })())`));
+    assert(/id="dailyWinLimitSel"/.test(html) && /id="doubleAfterSel"/.test(html) &&
+      /id="lotteryRuleText"/.test(html), '中奖规则设置控件未写入页面');
+    assert(code.indexOf("dailyWinLimitSel').addEventListener('change'") >= 0 &&
+      code.indexOf("doubleAfterSel').addEventListener('change'") >= 0,
+      '设置控件未绑定家长锁事件');
+    assert(o.cap === 10 && o.th === 10 && o.wins === 1 && o.after === 7 && o.draws === 0,
+      '老存档迁移或配置钳制不对: ' + JSON.stringify(o));
+    assert(o.cap2 === 1 && o.th2 === 1 && o.wins2 === 0 && o.after2 === 0,
+      '默认中奖规则不对: ' + JSON.stringify(o));
+    assert(o.shared === true && o.childHas === false,
+      '中奖规则应全孩子共享、不写进个人快照: ' + JSON.stringify(o));
+    return '上限 10 / 默认 1+1 · 老 won+afterWin 平滑迁移 · 规则共享不进档案';
+  });
+
+  /* ---------------- 僵尸单词保卫战 ---------------- */
+  check('僵尸单词：入口与规则设置面板齐全，配置写入打字存档', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var before=window.TypingDuck._testZombie.cfg();
+      document.getElementById('td-zRows').listeners.change[0]({target:{value:'7'}});
+      document.getElementById('td-zHits').listeners.change[0]({target:{value:'4'}});
+      var after=window.TypingDuck._testZombie.cfg();
+      var note=document.getElementById('td-zCfgNote').textContent;
+      window.TypingDuck._testZombie.setCfg({rows:before.rows,hits:before.hits});
+      return {before:before,after:after,note:note};
+    })())`));
+    assert(html.indexOf('data-mode="zombie"') >= 0 && /id="td-zombieConfig"/.test(html),
+      '僵尸模式入口或配置面板缺失');
+    assert(o.before.rows === 5 && o.before.hits === 3 && o.before.waves === 3 &&
+      o.before.spawnMs === 1800 && o.before.waveSpeed === 25,
+      '默认规则不对: ' + JSON.stringify(o.before));
+    assert(o.after.rows === 7 && o.after.hits === 4 && /7 行/.test(o.note) &&
+      /拼对 4 次/.test(o.note), '设置未生效或未持久化: ' + JSON.stringify(o));
+    return '5 行 / 1.8 秒 / 拼对 3 次 / 3 波 / 每波提速 25%';
+  });
+
+  check('僵尸单词：随机行出怪，拼对三次才消灭，打错不清目标', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var T=window.TypingDuck._testZombie;
+      T.setCfg({rows:5,spawnMs:400,hits:3,waves:1,perWave:1,crossSec:40,waveSpeed:0});
+      window.TypingDuck.setWordProvider(function(k){
+        return k==='word'?[{text:'apple',cn:'苹果'}]:null; });
+      T.start(); T.step(0.5);
+      var spawned=T.state();
+      T.key('a'); T.key('x'); var wrong=T.state();
+      'apple'.split('').forEach(function(ch){ T.key(ch); });
+      var after1=T.state();
+      'apple'.split('').forEach(function(ch){ T.key(ch); });
+      var after2=T.state();
+      'apple'.split('').forEach(function(ch){ T.key(ch); });
+      var after3=T.state();
+      window.TypingDuck.setWordProvider(null); T.setCfg({});
+      window.TypingDuck.enter();
+      return {spawned:spawned,wrong:wrong,after1:after1,after2:after2,after3:after3};
+    })())`));
+    assert(o.spawned.zombies.length === 1 && o.spawned.zombies[0].word === 'apple' &&
+      o.spawned.zombies[0].row >= 0 && o.spawned.zombies[0].row < 5 &&
+      o.spawned.zombies[0].hits === 3, '没有在五行里随机出怪: ' + JSON.stringify(o.spawned));
+    assert(o.wrong.wrong === 1 && o.wrong.correct === 1 && o.wrong.target === 'apple' &&
+      o.wrong.buffer === '' && o.wrong.zombies.length === 1,
+      '打错不应消灭僵尸或清掉目标: ' + JSON.stringify(o.wrong));
+    assert(o.after1.zombies[0].hits === 2 && o.after1.target === 'apple' && o.after1.buffer === '',
+      '拼对一次应扣一格血并保留目标: ' + JSON.stringify(o.after1));
+    assert(o.after2.zombies[0].hits === 1 && o.after3.killed === 1 &&
+      o.after3.resolved === 1 && o.after3.zombies.length === 0 && o.after3.score > 0,
+      '三次拼对未击杀或计分: ' + JSON.stringify(o.after3));
+    return '五行随机出怪 · 打错保留目标 · 3 次拼对击杀并计分';
+  });
+
+  check('僵尸单词：波次自动推进且逐波提速，逃脱会断连击', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var T=window.TypingDuck._testZombie;
+      window.TypingDuck.setWordProvider(function(k){
+        return k==='word'?[{text:'apple',cn:'苹果'}]:null; });
+      T.setCfg({spawnMs:400,hits:1,waves:2,perWave:1,crossSec:6,waveSpeed:50});
+      T.start(); T.step(0.5);
+      'apple'.split('').forEach(function(ch){ T.key(ch); });
+      T.step(0.1);
+      var wave2=T.state();
+      T.step(0.9); T.step(0.4);
+      var spawned2=T.state();
+      /* 第二波不打字，僵尸走到房子前逃脱（本局配置在开局时快照） */
+      T.step(7);
+      var escaped=T.state();
+      window.TypingDuck.setWordProvider(null); T.setCfg({crossSec:18});
+      window.TypingDuck.enter();
+      return {wave2:wave2,spawned2:spawned2,escaped:escaped};
+    })())`));
+    assert(o.wave2.wave === 2 && o.wave2.inWave === 0 && /第 2 \/ 2 波/.test(o.wave2.badge) &&
+      /×1\.50/.test(o.wave2.badge), '未推进到第二波或速度倍率不对: ' + JSON.stringify(o.wave2));
+    assert(o.spawned2.zombies.length === 1 && o.spawned2.spawned === 2 &&
+      o.spawned2.inWave === 1, '第二波未出怪: ' + JSON.stringify(o.spawned2));
+    assert(o.escaped.escaped === 1 && o.escaped.zombies.length === 0 &&
+      o.escaped.resolved === 2, '僵尸走到终点未记逃脱: ' + JSON.stringify(o.escaped));
+    return '第 2 波 ×1.50 · 逃脱计数并清场';
+  });
+
+  check('僵尸单词：设置面板在游戏内部，开局按钮与放大僵尸/缩小键盘样式生效', () => {
+    const gameAt = html.indexOf('id="td-screenGame"');
+    const cfgAt = html.indexOf('id="td-zombieConfig"');
+    const stageAt = html.indexOf('id="td-stage"');
+    assert(gameAt > 0 && cfgAt > gameAt && cfgAt < stageAt,
+      '僵尸规则设置面板应放在游戏页舞台上方，而不是主菜单');
+    assert(/keyboard\.zombie-keys \.key\s*\{[^}]*width:\s*46px/.test(html) &&
+      /\.z-ico\s*\{\s*font-size:\s*32px/.test(html) &&
+      /\.zombie\.targeted\s*\{[^}]*scale\(1\.2\)/.test(html) &&
+      /\.zombie\.targeted \.z-word\s*\{[^}]*font-size:\s*24px/.test(html) &&
+      /\.zlane\s*\{[^}]*overflow:visible/.test(html) &&
+      /\.zombie-field\s*\{[^}]*gap:26px/.test(html) &&
+      /\.zombie-field\s*\{[^}]*padding:24px 8px/.test(html) &&
+      /\.z-label\s*\{[^}]*background:rgba\(255,255,255,\.94\)/.test(html) &&
+      /\.z-label::before\s*\{[^}]*left:-14px/.test(html) &&
+      /@keyframes zombieWalk/.test(html) && /animation:zombieWalk/.test(html) &&
+      /\.zc-grid select\s*\{[^}]*font-size:\s*14px/.test(html) &&
+      code.indexOf(".classList.toggle('targeted'") >= 0 &&
+      (code.match(/speak\(m\.word\)/g) || []).length >= 2,
+      '放大僵尸 / 走路拉单词 / 锁定与击杀朗读 / 缩小键盘 / 醒目下拉的样式未写入页面');
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var T=window.TypingDuck._testZombie;
+      window.TypingDuck.setWordProvider(function(k){
+        return k==='word'?[{text:'apple',cn:'苹果'}]:null; });
+      T.start();
+      var cfg=document.getElementById('td-zombieConfig');
+      var toggle=document.getElementById('td-zConfigToggle');
+      var openedAtStart=!cfg.hidden, runningAtStart=T.state().running;
+      toggle.listeners.click[0]({});
+      var closedByToggle=cfg.hidden;
+      toggle.listeners.click[0]({});
+      document.getElementById('td-zRows').listeners.change[0]({target:{value:'6'}});
+      document.getElementById('td-zStartBtn').listeners.click[0]({});
+      var restarted=T.state();
+      window.TypingDuck.setWordProvider(null); T.setCfg({rows:5});
+      window.TypingDuck.enter();
+      return {openedAtStart:openedAtStart,runningAtStart:runningAtStart,
+        closedByToggle:closedByToggle,restarted:restarted,
+        hiddenAfterStart:cfg.hidden,toggleText:toggle.textContent};
+    })())`));
+    assert(o.openedAtStart === true && o.runningAtStart === true &&
+      o.closedByToggle === true, '进入僵尸模式应先展开设置，⚙️ 可收起: ' + JSON.stringify(o));
+    assert(o.restarted.running === true && o.restarted.rows === 6 &&
+      o.hiddenAfterStart === true && /规则设置/.test(o.toggleText),
+      '点开始游戏应用新设置或收起面板失败: ' + JSON.stringify(o));
+    return '游戏内设置展开/收起 · 开始按钮应用新配置 · 目标僵尸放大 1.2 倍 / 中文不遮挡 / 46px 小键盘';
+  });
+
+  check('僵尸单词：首次点开始就用刚改的设置，不必点第二次', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var T=window.TypingDuck._testZombie;
+      T.prepare();
+      var before=T.state();
+      document.getElementById('td-zRows').listeners.change[0]({target:{value:'7'}});
+      document.getElementById('td-zStartBtn').listeners.click[0]({});
+      var after=T.state();
+      window.TypingDuck.enter();
+      return {before:before,after:after};
+    })())`));
+    assert(o.before.rows === 5 && o.after.rows === 7 && o.after.running === true,
+      '首次点开始未应用刚修改的设置: ' + JSON.stringify(o));
+    return '首次开局即套用最新设置（5 → 7 行）';
+  });
+
+  check('朗读链路不再无条件 cancel（Chrome 全局哑音回归）', () => {
+    spoken.length = 0; cancelCount = 0;
+    run("speak('apple'); speak('banana'); speakLang('你好','zh-CN');");
+    assert(spoken.length === 3, '连续朗读应全部送出: ' + JSON.stringify(spoken));
+    assert(cancelCount === 0, '朗读前仍调用 cancel()，会让 Chrome 语音引擎卡死并全局无声: ' + cancelCount);
+    return '连续 3 次朗读全部送出，cancel 调用 0 次';
   });
 
   const failed = results.filter(r => r[1] === 'FAIL');

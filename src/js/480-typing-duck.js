@@ -106,7 +106,8 @@
   const MODE_TITLES = {
     learn: '认识字母', abc: '字母连打', word: '单词练习',
     pinyin: '拼音练习', whack: '打地鼠', weak: '错键专项',
-    listen: '听音打字', pk: '亲子 PK', weakword: '错词重点练'
+    listen: '听音打字', pk: '亲子 PK', weakword: '错词重点练',
+    zombie: '僵尸单词保卫战'
   };
 
   /* ---------- 勋章定义 ---------- */
@@ -173,7 +174,12 @@
     weakCorrect: 0,       // 错键专项累计答对数
     pkWin: 0,             // PK 胜场
     skin: 0,              // 当前皮肤索引
-    blind: false          // 盲打开关
+    blind: false,         // 盲打开关
+    /* 僵尸单词保卫战规则：孩子可自行调整，按孩子档案隔离存进 typingDuck。
+       spawnMs 出场间隔、hits 单只击杀所需拼对次数、waves/perWave 波数与每波数量、
+       crossSec 走完一条跑道所需秒数、waveSpeed 每波提速百分比。 */
+    zombieCfg: {rows:5, spawnMs:1800, hits:3, waves:3, perWave:5,
+      crossSec:18, waveSpeed:25, maxLen:9}
   };
   let save = JSON.parse(JSON.stringify(DEFAULT_SAVE));
   /* 外部存档钩子：桌面版由宿主注入，把打字存档并入主 SQLite（state.typingDuck），
@@ -187,6 +193,21 @@
     if (typeof save.duck.no !== 'number' || save.duck.no < 1) save.duck.no = 1;
     if (!save.checkin || typeof save.checkin !== 'object') save.checkin = { last: '', streak: 0, total: 0, days: [] };
     if (!Array.isArray(save.checkin.days)) save.checkin.days = [];
+    if (!save.zombieCfg || typeof save.zombieCfg !== 'object' || Array.isArray(save.zombieCfg))
+      save.zombieCfg = Object.assign({}, DEFAULT_SAVE.zombieCfg);
+    const zc = save.zombieCfg;
+    const clamp = (v, lo, hi, def) => {
+      const n = Number(v);
+      return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
+    };
+    zc.rows = Math.round(clamp(zc.rows, 3, 8, 5));
+    zc.spawnMs = Math.round(clamp(zc.spawnMs, 400, 6000, 1800));
+    zc.hits = Math.round(clamp(zc.hits, 1, 5, 3));
+    zc.waves = Math.round(clamp(zc.waves, 1, 6, 3));
+    zc.perWave = Math.round(clamp(zc.perWave, 1, 12, 5));
+    zc.crossSec = Math.round(clamp(zc.crossSec, 6, 40, 18));
+    zc.waveSpeed = Math.round(clamp(zc.waveSpeed, 0, 100, 25));
+    zc.maxLen = Math.round(clamp(zc.maxLen, 3, 14, 9));
   }
   function loadSave() {
     try {
@@ -223,6 +244,12 @@
   function todayStr() {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  /* dateShift / today() 用不补零格式，日历与打卡日集合用补零格式；这里统一成后者，
+     否则每月 1–9 号连续天数会少算一天。 */
+  function padDay(s) {
+    const a = String(s).split('-').map(Number);
+    return a[0] + '-' + String(a[1]).padStart(2, '0') + '-' + String(a[2]).padStart(2, '0');
   }
   function daysBetween(a, b) {
     const pa = a.split('-').map(Number), pb = b.split('-').map(Number);
@@ -266,8 +293,8 @@
     c.days = Array.from(checkinDates()).sort();
     c.total = c.days.length;
     const set = new Set(c.days), today = todayStr();
-    let cursor = set.has(today) ? today : dateShift(today, -1), streak = 0;
-    while (cursor && set.has(cursor)) { streak++; cursor = dateShift(cursor, -1); }
+    let cursor = set.has(today) ? today : padDay(dateShift(today, -1)), streak = 0;
+    while (cursor && set.has(cursor)) { streak++; cursor = padDay(dateShift(cursor, -1)); }
     c.streak = streak;
     if (!c.last && c.days.length) c.last = c.days[c.days.length - 1];
   }
@@ -707,6 +734,19 @@
     setProgress(0);
     updateStats();
     showGameScreen();
+    const isZombie = mode === 'zombie';
+    if (dom.stage) dom.stage.classList.toggle('zombie-mode', isZombie);
+    if (dom.keyboard) dom.keyboard.classList.toggle('zombie-keys', isZombie);
+    const keyPanel = dom.keyboard && dom.keyboard.parentElement;
+    if (keyPanel) keyPanel.classList.toggle('zombie-keys', isZombie);
+    /* 规则设置搬进游戏页：进僵尸模式先展开设置，调好再点「开始游戏」 */
+    const zCfg = $('zombieConfig'), zToggle = $('zConfigToggle');
+    if (zCfg) zCfg.hidden = !isZombie;
+    if (zToggle) {
+      zToggle.hidden = !isZombie;
+      zToggle.textContent = '⚙️ 收起设置';
+    }
+    updateZombieStartBtn();
 
     switch (mode) {
       case 'learn': setupSequence('letters', 20); break;
@@ -715,6 +755,7 @@
       case 'weakword': setupWeakWord(); break;
       case 'pinyin': setupSequence('pinyin', 8); break;
       case 'whack': setupWhack(); break;
+      case 'zombie': setupZombie(); break;
       case 'weak': setupWeak(); break;
       case 'listen': setupListen(); break;
       case 'pk': setupPK(); break;
@@ -935,6 +976,251 @@
     updateStats();
   }
 
+  /* ---------- 模式 Z：僵尸单词保卫战 ----------
+     5 条跑道（行数可配置），僵尸带单词从右往左走；打出单词首字母即锁定该僵尸，
+     每完整拼对一个单词算一次命中，拼满 hits 次消灭。三波来袭，逐波提速。 */
+  function zombieWordPool() {
+    const raw = wordsFromProvider('word', 60) ||
+      sample(WORDS, 60).map((o) => ({ text: o.w, emoji: o.emoji, cn: o.cn }));
+    const maxLen = save.zombieCfg.maxLen;
+    const list = (raw || []).map((o) => ({
+      text: String(o && o.text || '').toLowerCase().replace(/[^a-z]/g, ''),
+      cn: String(o && o.cn || ''), emoji: String(o && o.emoji || '')
+    })).filter((o) => o.text.length >= 2 && o.text.length <= maxLen);
+    return list.length ? list : [{text:'apple',cn:'苹果',emoji:'🍎'},
+      {text:'tiger',cn:'老虎',emoji:'🐯'}];
+  }
+  function setupZombie() {
+    const cfg = save.zombieCfg;
+    const z = {
+      cfg: Object.assign({}, cfg), pool: zombieWordPool(), lanes: [], zombies: [],
+      target: null, buffer: '', wave: 1, spawned: 0, inWave: 0, resolved: 0,
+      killed: 0, escaped: 0, total: cfg.waves * cfg.perWave, spawnClock: 0,
+      idSeq: 0, badge: null, running: false
+    };
+    G.zombie = z;
+    dom.instruction.textContent = '看准僵尸身上的单词，一个字母一个字母打；拼对 ' +
+      cfg.hits + ' 次就能消灭它！';
+    dom.target.innerHTML = '';
+    const badge = document.createElement('div');
+    badge.className = 'z-wave';
+    dom.target.appendChild(badge);
+    z.badge = badge;
+    const field = document.createElement('div');
+    field.className = 'zombie-field';
+    for (let r = 0; r < cfg.rows; r++) {
+      const lane = document.createElement('div');
+      lane.className = 'zlane' + (r % 2 ? ' odd' : '');
+      const house = document.createElement('span');
+      house.className = 'z-house'; house.textContent = '🏠';
+      const track = document.createElement('div');
+      track.className = 'z-track'; track.dataset.row = String(r);
+      lane.appendChild(house); lane.appendChild(track);
+      field.appendChild(lane);
+      z.lanes.push(track);
+    }
+    dom.target.appendChild(field);
+    setTargetKey(null);
+    setProgress(0);
+    updateWaveUI();
+    /* 不在这里开跑：进入模式时先看设置面板，点「开始游戏」再计时 */
+  }
+  /* 开局 / 用新设置重开：只有真正开跑后才启动僵尸计时器 */
+  function beginZombie() {
+    if (!G || !G.zombie || G.zombie.running) return;
+    /* 用户在设置面板里改过规则：首次开局前重建快照，不用等第二次点开始 */
+    if (JSON.stringify(G.zombie.cfg) !== JSON.stringify(save.zombieCfg)) setupZombie();
+    const z = G.zombie;
+    z.running = true;
+    dom.instruction.textContent = '看准僵尸身上的单词，一个字母一个字母打；拼对 ' +
+      z.cfg.hits + ' 次就能消灭它！';
+    every(() => zombieStep(0.1), 100);
+    updateZombieStartBtn();
+  }
+  function updateZombieStartBtn() {
+    const btn = $('zStartBtn');
+    if (!btn) return;
+    const running = !!(G && G.zombie && G.zombie.running);
+    btn.textContent = running ? '🔄 用当前设置重新开始' : '▶ 开始游戏';
+  }
+  function zombieSpawn() {
+    const z = G.zombie, cfg = z.cfg;
+    if (z.spawned >= z.total || z.inWave >= cfg.perWave) return;
+    const row = Math.floor(Math.random() * cfg.rows);
+    if (z.zombies.some((m) => m.row === row && m.left > 86)) return; // 同一行入口太挤，下次再试
+    const item = z.pool[Math.floor(Math.random() * z.pool.length)];
+    const el = document.createElement('div');
+    el.className = 'zombie';
+    /* 僵尸本体在左，单词牌在右，中间一根绳子，看起来像拖着单词走 */
+    const body = document.createElement('div'); body.className = 'z-body';
+    const hp = document.createElement('div'); hp.className = 'z-hp';
+    const ico = document.createElement('div'); ico.className = 'z-ico'; ico.textContent = '🧟';
+    body.appendChild(hp); body.appendChild(ico);
+    const label = document.createElement('div'); label.className = 'z-label';
+    const wd = document.createElement('div'); wd.className = 'z-word'; wd.textContent = item.text;
+    const cn = document.createElement('div'); cn.className = 'z-cn'; cn.textContent = item.cn;
+    label.appendChild(wd);
+    if (item.cn) label.appendChild(cn);
+    el.appendChild(body); el.appendChild(label);
+    z.lanes[row].appendChild(el);
+    const m = {id:++z.idSeq, word:item.text, cn:item.cn, row:row, left:100,
+      hits:cfg.hits, maxHits:cfg.hits, el:el, hp:hp, wd:wd, alive:true};
+    z.zombies.push(m);
+    z.spawned++; z.inWave++; z.spawnClock = 0;
+    paintZombie(m); updateWaveUI();
+  }
+  function paintZombie(m) {
+    const z = G.zombie;
+    if (!z || !m.el) return;
+    m.el.style.left = Math.max(0, Math.min(100, m.left)) + '%';
+    m.hp.textContent = '●'.repeat(Math.max(0, m.hits)) +
+      '○'.repeat(Math.max(0, m.maxHits - m.hits));
+    const typed = (z.target === m) ? z.buffer : '';
+    m.wd.textContent = typed ? typed.toUpperCase() + m.word.slice(typed.length) : m.word;
+    m.el.classList.toggle('targeted', z.target === m);
+  }
+  function zombieStep(dt) {
+    if (!G || !G.active || !G.zombie) return;
+    const z = G.zombie, cfg = z.cfg;
+    const speed = 100 / (cfg.crossSec / Math.pow(1 + cfg.waveSpeed / 100, z.wave - 1));
+    for (let i = z.zombies.length - 1; i >= 0; i--) {
+      const m = z.zombies[i];
+      m.left -= speed * dt;
+      if (m.left <= 0) {
+        z.zombies.splice(i, 1);
+        zombieEscape(m);
+      } else paintZombie(m);
+    }
+    if (z.spawned < z.total && z.inWave < cfg.perWave) {
+      z.spawnClock += dt;
+      if (z.spawnClock >= cfg.spawnMs / 1000) zombieSpawn();
+    }
+    if (z.inWave >= cfg.perWave && !z.zombies.length) zombieAdvance();
+    updateWaveUI();
+  }
+  function zombieEscape(m) {
+    const z = G.zombie;
+    if (z.target === m) { z.target = null; z.buffer = ''; }
+    if (m.el && m.el.remove) m.el.remove();
+    z.escaped++; z.resolved++; G.combo = 0;
+    showFeedback(false); SFX.bad();
+    setProgress(z.resolved / z.total);
+  }
+  function zombieAdvance() {
+    const z = G.zombie;
+    if (z.wave >= z.cfg.waves) {
+      if (G.active) { SFX.star(); clearTimers(); later(finishGame, 450); }
+      return;
+    }
+    z.wave++; z.inWave = 0; z.spawnClock = -0.8; // 波间留一点喘息
+    toast('第 ' + z.wave + ' 波来了！僵尸更快了 ⚡');
+  }
+  function zombieWrong(key) {
+    G.wrong++; G.totalAnswered++; G.combo = 0;
+    recordWrong(key); markKeyResult(key, false); showFeedback(false); SFX.bad();
+  }
+  function zombieWordDone(m) {
+    const z = G.zombie;
+    m.hits--; G.score += 30;
+    if (m.hits <= 0) {
+      m.alive = false;
+      const idx = z.zombies.indexOf(m);
+      if (idx >= 0) z.zombies.splice(idx, 1);
+      if (m.el && m.el.remove) m.el.remove();
+      if (z.target === m) { z.target = null; z.buffer = ''; }
+      z.killed++; z.resolved++;
+      dom.feedback.textContent = '💥';
+      dom.feedback.className = 'feedback show-good';
+      later(() => { dom.feedback.className = 'feedback'; }, 620);
+      SFX.star();
+      /* 消灭后读一遍正确发音：用应用统一朗读接口，确保选到系统英文语音 */
+      try { if (typeof speak === 'function') speak(m.word); else speakWord(m.word); } catch (e) {}
+    } else paintZombie(m);
+    setProgress(z.resolved / z.total);
+  }
+  function handleZombieKey(key) {
+    const z = G.zombie;
+    if (!z) return;
+    let m = z.target;
+    if (!m || !m.alive) {
+      const cand = z.zombies.filter((x) => x.word.charAt(0) === key)
+        .sort((a, b) => a.left - b.left); // 优先打最靠近房子的那只
+      if (!cand.length) { zombieWrong(key); updateStats(); return; }
+      m = cand[0]; z.target = m; z.buffer = '';
+      /* 一锁定就读出这个词，打字过程中就能听到发音 */
+      try { if (typeof speak === 'function') speak(m.word); else speakWord(m.word); } catch (e) {}
+    }
+    if (key === m.word.charAt(z.buffer.length)) {
+      z.buffer += key;
+      G.correct++; G.totalAnswered++; G.score += 5 + G.combo;
+      G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
+      markKeyResult(key, true); pressVisual(key); SFX.good();
+      if (z.buffer.length >= m.word.length) {
+        zombieWordDone(m);
+        z.buffer = '';
+      } else paintZombie(m);
+    } else {
+      zombieWrong(key);
+      z.buffer = ''; // 打错清空当前拼写，但保留目标僵尸，方便重新打
+      paintZombie(m);
+    }
+    updateStats();
+  }
+  function updateWaveUI() {
+    const z = G && G.zombie;
+    if (!z || !z.badge) return;
+    const mult = Math.pow(1 + z.cfg.waveSpeed / 100, z.wave - 1);
+    z.badge.textContent = '第 ' + z.wave + ' / ' + z.cfg.waves + ' 波 · 速度 ×' +
+      mult.toFixed(2) + ' · 消灭 ' + z.killed + ' / ' + z.total + ' · 逃脱 ' + z.escaped;
+  }
+  function renderZombieConfig() {
+    const c = save.zombieCfg;
+    const set = (id, val) => { const el = $(id); if (el) el.value = String(val); };
+    set('zRows', c.rows); set('zSpawn', c.spawnMs); set('zHits', c.hits);
+    set('zWaves', c.waves); set('zPerWave', c.perWave);
+    set('zCross', c.crossSec); set('zSpeed', c.waveSpeed);
+    const note = $('zCfgNote');
+    if (note) note.textContent = '当前：' + c.rows + ' 行 · 每 ' +
+      (Math.round(c.spawnMs / 100) / 10) + ' 秒出 1 只 · 拼对 ' + c.hits +
+      ' 次消灭 · ' + c.waves + ' 波 × ' + c.perWave + ' 只 · 走完一行 ' +
+      c.crossSec + ' 秒 · 每波提速 ' + c.waveSpeed + '%';
+  }
+  function bindZombieConfig() {
+    const map = {
+      zRows:['rows',3,8], zSpawn:['spawnMs',400,6000], zHits:['hits',1,5],
+      zWaves:['waves',1,6], zPerWave:['perWave',2,12],
+      zCross:['crossSec',6,40], zSpeed:['waveSpeed',0,100]
+    };
+    Object.keys(map).forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', (e) => {
+        const n = Number(e && e.target && e.target.value !== undefined ? e.target.value : el.value);
+        if (!isFinite(n)) return;
+        save.zombieCfg[map[id][0]] = Math.max(map[id][1], Math.min(map[id][2], Math.round(n)));
+        persist(); renderZombieConfig(); updateZombieStartBtn();
+      });
+    });
+    const toggle = $('zConfigToggle');
+    if (toggle) toggle.addEventListener('click', () => {
+      const cfg = $('zombieConfig');
+      if (!cfg) return;
+      cfg.hidden = !cfg.hidden;
+      toggle.textContent = cfg.hidden ? '⚙️ 规则设置' : '⚙️ 收起设置';
+    });
+    const startBtn = $('zStartBtn');
+    if (startBtn) startBtn.addEventListener('click', () => {
+      const running = !!(G && G.zombie && G.zombie.running);
+      /* 游戏中改了设置：点这个按钮用新配置重开，不必返回菜单 */
+      if (running) startMode('zombie');
+      beginZombie();
+      const cfg = $('zombieConfig');
+      if (cfg) cfg.hidden = true;
+      const toggle = $('zConfigToggle');
+      if (toggle) toggle.textContent = '⚙️ 规则设置';
+    });
+  }
+
   /* ---------- 模式 D：错键专项 ---------- */
   function setupWeak() {
     const entries = Object.keys(save.wrongKeys)
@@ -969,12 +1255,19 @@
   /* ---------- 模式 E：听音打字 ---------- */
   function speakWord(text) {
     try {
-      if (!window.speechSynthesis) { toast('当前浏览器不支持朗读'); return; }
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      if (!synth) { toast('当前浏览器不支持朗读'); return; }
+      /* 与主朗读接口一致：不 cancel，避免 Chrome 语音引擎卡死后全局无声 */
+      if (synth.pending && !synth.speaking) {
+        try {
+          if (typeof synth.pause === 'function') synth.pause();
+          if (typeof synth.resume === 'function') synth.resume();
+        } catch (e) {}
+      }
       const u = new SpeechSynthesisUtterance(speechText(text));
       u.lang = (typeof englishLang==='function') ? englishLang() : 'en-US';
       u.rate = 0.75;
-      window.speechSynthesis.speak(u);
+      synth.speak(u);
     } catch (e) { toast('朗读失败，请看屏幕提示'); }
   }
   function setupListen() {
@@ -1162,6 +1455,7 @@
       case 'learn': case 'word': case 'pinyin': case 'weak': case 'weakword': handleSequenceKey(key); break;
       case 'abc': handleABCKey(key); break;
       case 'whack': handleWhackKey(key); break;
+      case 'zombie': handleZombieKey(key); break;
       case 'listen': handleListenKey(key); break;
       case 'pk': handlePKKey(key); break;
     }
@@ -1175,6 +1469,12 @@
       const sc = G.mode === 'pk' ? Math.max(G.pkScores[0], G.pkScores[1]) : G.score;
       if (sc >= t) return 3;
       if (sc >= t * 0.55) return 2;
+      return 1;
+    }
+    if (G.mode === 'zombie') {
+      const target = ((G.zombie && G.zombie.total) || 15) * 45;
+      if (G.score >= target) return 3;
+      if (G.score >= target * 0.55) return 2;
       return 1;
     }
     if (acc >= 0.9) return 3;
@@ -1243,6 +1543,8 @@
       dom.resultDetail.innerHTML =
         `本次得分：<b>${G.score}</b>　最高连击：<b>🔥${G.maxCombo}</b><br>` +
         `正确率：<b>${acc}%</b>　获得星星：<b>+${stars}⭐</b>` +
+        (G.mode === 'zombie' && G.zombie
+          ? `<br>🧟 消灭 <b>${G.zombie.killed}</b> / ${G.zombie.total} · 逃脱 <b>${G.zombie.escaped}</b>` : '') +
         (checkedIn ? `<br>📅 今日打卡成功，连续 ${save.checkin.streak} 天！` : '');
     }
     if (typeof window.TypingDuck !== 'undefined' && typeof window.TypingDuck.onFinish === 'function') {
@@ -1259,6 +1561,12 @@
     G = null;
     clearTimers();
     clearKeyStates();
+    if (dom.stage) dom.stage.classList.remove('zombie-mode');
+    if (dom.keyboard) dom.keyboard.classList.remove('zombie-keys');
+    if (dom.keyboard && dom.keyboard.parentElement) dom.keyboard.parentElement.classList.remove('zombie-keys');
+    const zCfg = $('zombieConfig'), zToggle = $('zConfigToggle');
+    if (zCfg) zCfg.hidden = true;
+    if (zToggle) { zToggle.hidden = true; zToggle.textContent = '⚙️ 规则设置'; }
     // 回主菜单时关闭所有弹框，避免勋章墙/帮助/闯关弹框的遮罩残留盖住画面
     if (dom.resultModal) dom.resultModal.classList.remove('show');
     if (dom.helpModal) dom.helpModal.classList.remove('show');
@@ -1280,6 +1588,7 @@
       const card = e.target.closest('.mode-card');
       if (card) { ensureAudio(); startMode(card.dataset.mode); }
     });
+    bindZombieConfig();
     $('backBtn').addEventListener('click', goMenu);
     $('brandHome').addEventListener('click', goMenu);
     $('againBtn').addEventListener('click', replay);
@@ -1409,6 +1718,7 @@
     renderDuck();
     renderCalendar();
     renderBadges();
+    renderZombieConfig();
     bindEvents();
   }
 
@@ -1458,6 +1768,32 @@
       syncPracticeCheckin();
       renderCalendar();
       if (dom.streakVal) dom.streakVal.textContent = save.checkin.streak;
+    },
+    /* 回归测试钩子：用固定步长推进僵尸/波次并读取局面，避免依赖真实计时器。 */
+    _testZombie: {
+      prepare: function(){ startMode('zombie'); },
+      start: function(){ startMode('zombie'); beginZombie(); },
+      step: function(sec){ zombieStep(Number(sec) > 0 ? Number(sec) : 0.1); },
+      key: function(ch){ handleKey(String(ch).charAt(0).toLowerCase()); },
+      cfg: function(){ return Object.assign({}, save.zombieCfg); },
+      setCfg: function(obj){
+        if (obj && typeof obj === 'object') Object.assign(save.zombieCfg, obj);
+        normalizeSave(); persist(); renderZombieConfig();
+        return Object.assign({}, save.zombieCfg);
+      },
+      state: function(){
+        const z = G && G.zombie;
+        if (!z) return null;
+        return {wave:z.wave, spawned:z.spawned, inWave:z.inWave, total:z.total,
+          killed:z.killed, escaped:z.escaped, resolved:z.resolved, rows:z.cfg.rows,
+          target:z.target ? z.target.word : '', buffer:z.buffer, score:G.score,
+          correct:G.correct, wrong:G.wrong, combo:G.combo,
+          badge:z.badge ? z.badge.textContent : '',
+          active:G.active, running:z.running,
+          config:Object.assign({},z.cfg),
+          zombies:z.zombies.map((m) => ({word:m.word, row:m.row,
+            left:Math.round(m.left * 100) / 100, hits:m.hits}))};
+      }
     }
   };
   init();
@@ -1467,7 +1803,7 @@
 
 /* 打字小鸭 → SpellLab 集成接线 */
 (function(){
-  var MODE_CN = { whack:'打地鼠', abc:'字母连打', word:'单词练习', pinyin:'拼音练习', weak:'错键专项', weakword:'错词重点练', listen:'听音打字', pk:'亲子PK', learn:'认识字母' };
+  var MODE_CN = { whack:'打地鼠', abc:'字母连打', word:'单词练习', pinyin:'拼音练习', weak:'错键专项', weakword:'错词重点练', listen:'听音打字', pk:'亲子PK', learn:'认识字母', zombie:'僵尸单词保卫战' };
   window.TypingDuck.onFinish = function(r){
     /* 防刷：只认打字模块真实结算的一局——必须带局 id 且时长至少 3 秒，
        同一局 id 只结算一次。家长/孩子在界面上正常玩不受影响。 */

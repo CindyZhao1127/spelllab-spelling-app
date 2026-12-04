@@ -142,6 +142,22 @@ function bind(){
       saveState(); lotteryChanged(); toast('打字积分兑换已更新','ok');
     });
   });
+  $('dailyWinLimitSel').addEventListener('change',e=>{
+    const v=e.target.value;
+    guardParent('lottery',()=>{
+      state.lottery.dailyWinLimit=Math.max(1,Math.min(LOTTERY_WIN_LIMIT_MAX,
+        Math.round(Number(v)||1)));
+      saveState(); lotteryChanged(); toast('每天中奖次数已更新','ok');
+    });
+  });
+  $('doubleAfterSel').addEventListener('change',e=>{
+    const v=e.target.value, n=Number(v);
+    guardParent('lottery',()=>{
+      state.lottery.doubleAfterWin=isFinite(n)?
+        Math.max(0,Math.min(LOTTERY_DOUBLE_MAX,Math.round(n))):1;
+      saveState(); lotteryChanged(); toast('积分翻倍规则已更新','ok');
+    });
+  });
   $('prizeAdd').addEventListener('click',()=>guardParent('lottery',addPrize));
   $('prizeReset').addEventListener('click',()=>guardParent('lottery',resetPrizes));
   $('prizeList').addEventListener('click',e=>{
@@ -200,6 +216,40 @@ function bind(){
   /* 音标提示：卡片按钮和练习设置开关双向同步，只影响显示不影响判定 */
   if($('btnWordPhonetic')) $('btnWordPhonetic').addEventListener('click',()=>{
     setSetting('showPhonetic',!state.settings.showPhonetic);
+  });
+  /* 例句：练习中主动展开算一次提示（不涨掌握度、不发积分），
+     答对后由 judgeWord 自动展开，只作巩固、不算提示 */
+  if($('btnWordExample')) $('btnWordExample').addEventListener('click',()=>{
+    if(!wordCur) return;
+    const box=$('wordExampleBox');
+    if(!box || !wordExamples(wordCur[0]).length){ toast('这个词还没有例句'); return; }
+    if(box.hidden){
+      if(!wordSolved){
+        wordAssisted=true;
+        if(isWordBankUnit(currentUnit())){
+          wbSchedule(wordCur[0],wordCur[1]||'',false,true);
+          saveState(true);
+        }
+        toast('例句已展开：本题按提示记录，不计掌握度和积分');
+      }
+      showWordExamples(wordCur[0],!wordSolved);
+    }else hideWordExamples();
+  });
+  if($('wordExampleList')) $('wordExampleList').addEventListener('click',e=>{
+    const b=e.target.closest&&e.target.closest('[data-ex]');
+    if(!b || !wordCur) return;
+    const item=wordExamples(wordCur[0],3)[Number(b.dataset.ex)];
+    if(item) speak(item[0]);
+  });
+  /* 整体词库：一键标记掌握 / 撤销，毕业的词不再进入自动复习 */
+  if($('btnWordGraduate')) $('btnWordGraduate').addEventListener('click',()=>{
+    if(!wordCur) return;
+    const st=wbToggleGraduate(wordCur[0]);
+    saveState(true); renderWord(); renderDrawer();
+    toast(st.done?'已标记学会，这个词不再自动复习':'已撤销，回到复习队列','ok');
+  });
+  if($('dailyNewSel')) $('dailyNewSel').addEventListener('change',e=>{
+    setSetting('dailyNewWords',Number(e.target.value));
   });
   /* 字母顺序：卡片上的按钮循环切换自动/顺序/打乱，和练习设置下拉双向同步 */
   if($('btnWordOrder')) $('btnWordOrder').addEventListener('click',()=>{

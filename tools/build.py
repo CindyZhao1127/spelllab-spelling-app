@@ -103,6 +103,16 @@ def build() -> str:
         js = js.replace(phon_placeholder,
                         json.dumps(phones, ensure_ascii=False, separators=(",", ":")))
 
+    # 内嵌单词例句包：textbooks/build_examples.py 生成，练习答对后展示 / 点按钮看提示。
+    example_placeholder = "__SPELLLAB_WORD_EXAMPLES__"
+    if example_placeholder in js:
+        ex_path = ROOT / "textbooks" / "word-examples.json"
+        if not ex_path.is_file():
+            raise SystemExit("缺少例句数据：%s（先跑 textbooks/build_examples.py）" % ex_path)
+        examples = json.loads(ex_path.read_text(encoding="utf-8"))["examples"]
+        js = js.replace(example_placeholder,
+                        json.dumps(examples, ensure_ascii=False, separators=(",", ":")))
+
     # 样式目前仍在 shell 内联，CSS 模块目录存在时一并拼接。
     css_files = sorted((ROOT / "src" / "css").glob("*.css")) if (ROOT / "src" / "css").is_dir() else []
     if css_files:

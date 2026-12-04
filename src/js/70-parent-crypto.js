@@ -22,7 +22,7 @@ function hashPassword(pwd,salt){
 /* 受家长密码保护的功能域。以后要保护别的配置，只需在这里加一项，
    再把对应控件的事件处理包一层 guardParent('域名', fn) 即可。 */
 const PARENT_SCOPES = {
-  lottery:{label:'抽奖与奖项设置',hint:'奖项内容、中奖概率、每次消耗积分'},
+  lottery:{label:'抽奖与奖项设置',hint:'每次消耗积分、每天中奖次数、翻倍起点、奖项内容与概率'},
   paperdict:{label:'纸笔听写批改',hint:'显示正确答案、给孩子听写打分'},
   profiles:{label:'孩子档案管理',hint:'新增、改名与删除孩子档案'}
 };

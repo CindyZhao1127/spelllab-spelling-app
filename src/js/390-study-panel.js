@@ -33,6 +33,16 @@ function renderDrawer(){
   $('speakDelayRange').value=delay; $('speakDelayVal').textContent=delay;
   $('timerModeSel').value=state.settings.timerMode;
   if($('wordOrderSel')) $('wordOrderSel').value=state.settings.wordLetterOrder||'auto';
+  if($('dailyNewSel')){
+    const lim=String(wbDailyNewLimit()), sel=$('dailyNewSel');
+    let found=false;
+    const opts=sel.options||[];
+    for(let i=0;i<opts.length;i++){ if(opts[i].value===lim) found=true; }
+    if(!found && sel.appendChild && document.createElement){
+      const op=document.createElement('option'); op.value=lim; op.textContent=lim+' 个'; sel.appendChild(op);
+    }
+    sel.value=lim;
+  }
   $('difficultySel').value=state.settings.difficulty;
   if($('accentSel')) $('accentSel').value=speechAccent();
   if($('accentSwitch')) $('accentSwitch').querySelectorAll('button').forEach(b=>

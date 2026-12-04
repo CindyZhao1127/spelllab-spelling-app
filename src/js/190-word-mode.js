@@ -49,15 +49,47 @@ function updatePhonetic(){
   if(box){ box.textContent=text; box.hidden=!text; }
   return text;
 }
+/* 例句默认收起：练习中主动展开算「借助提示」，答对 / 看答案后展开只是巩固 */
+function showWordExamples(en, markAssisted){
+  const box=$('wordExampleBox'), list=$('wordExampleList');
+  if(!box || !list || !wordExamples(en).length) return false;
+  list.innerHTML=wordExampleHTML(en,3);
+  box.hidden=false;
+  const btn=$('btnWordExample');
+  if(btn){ btn.textContent='收起例句'; btn.classList.toggle('on',true); }
+  const title=$('wordExampleTitle');
+  if(title) title.textContent=markAssisted?'例句（已按提示记录）· 点句子可朗读':'例句 · 点句子可朗读';
+  return true;
+}
+function hideWordExamples(){
+  const box=$('wordExampleBox');
+  if(box) box.hidden=true;
+  const btn=$('btnWordExample'), n=wordCur?wordExamples(wordCur[0]).length:0;
+  if(btn){
+    btn.textContent=n?('例句 '+Math.min(3,n)):'暂无例句';
+    btn.disabled=!n;
+    btn.classList.toggle('on',false);
+  }
+  const title=$('wordExampleTitle');
+  if(title) title.textContent='例句 · 点句子可朗读';
+}
 function pickWord(){
   const list=currentUnit().words||[];
   if(!list.length){ $('wordCn').textContent='这个单元暂时没有单词卡'; return; }
-  const scored=list.map((w,i)=>({w,i,m:(state.wordStats[w[0]]||{}).m||0}));
-  scored.sort((a,b)=>a.m-b.m || Math.random()-0.5);
-  const pool=scored.filter(x=>x.w[0]!==lastWord).slice(0,Math.min(5,scored.length));
-  const pick=(pool.length?pool:scored)[Math.floor(Math.random()*(pool.length?pool.length:scored.length))];
-  lastWord=pick.w[0];
-  wordCur=pick.w;
+  let idx=-1;
+  if(isWordBankUnit(currentUnit())){
+    /* 整体词库：到期的旧词和当天的新词交替出现，已毕业的词不再打扰 */
+    idx=wbPickWord(list,lastWord);
+  }else{
+    const scored=list.map((w,i)=>({w,i,m:(state.wordStats[w[0]]||{}).m||0}));
+    scored.sort((a,b)=>a.m-b.m || Math.random()-0.5);
+    const pool=scored.filter(x=>x.w[0]!==lastWord).slice(0,Math.min(5,scored.length));
+    const pick=(pool.length?pool:scored)[Math.floor(Math.random()*(pool.length?pool.length:scored.length))];
+    idx=pick.i;
+  }
+  const pick=list[idx>=0?idx:0];
+  lastWord=pick[0];
+  wordCur=pick;
   questionStartedAt=Date.now(); questionMistakes=0;
   renderWord();
   startQuestionTimer(); snapshotSession();
@@ -81,8 +113,38 @@ function renderWord(){
   /* 换词 / 重做时收起上一个词的详细释义，避免显示成别的词 */
   if($('wordDetailBox')) $('wordDetailBox').hidden=true;
   if($('btnWordDetail')) $('btnWordDetail').textContent='详细释义';
-  const done=Object.values(state.wordStats).filter(x=>(x.m||0)>=2).length;
-  $('wordProgress').textContent='已熟练掌握 '+done+' 个单词 · 本单元共 '+(currentUnit().words||[]).length+' 个';
+  hideWordExamples();
+  const bank=isWordBankUnit(currentUnit());
+  const gradBtn=$('btnWordGraduate');
+  if(gradBtn) gradBtn.hidden=!bank;
+  if(bank){
+    const st=wbStat(en), s=wbUnitStats(currentUnit()), limit=wbDailyNewLimit();
+    const quota=limit===0?'不限':String(limit);
+    $('wordProgress').textContent='本套词库 · 今日新词 '+s.newToday+'/'+quota+
+      ' · 待复习 '+s.due+' · 学习中 '+s.learning+' · 已掌握 '+s.graduated+
+      ' · 未开始 '+s.fresh+' / 共 '+s.total+' 词';
+    if(gradBtn){
+      const on=!!(st&&st.graduated);
+      gradBtn.textContent=on?'✓ 已掌握（点击撤销）':'✓ 标记已学会';
+      gradBtn.title=on?'撤销掌握标记，回到复习队列':'这个词已经记住啦，不再进入自动复习';
+      gradBtn.classList.toggle('on',on);
+    }
+    const bar=$('wordPlanBar');
+    if(bar){
+      bar.hidden=false;
+      const pct=n=>s.total?Math.max(0,Math.min(100,Math.round(n/s.total*100))):0;
+      [['wpGrad',s.graduated],['wpLearn',s.learning],['wpDue',s.due]].forEach(function(pair){
+        const seg=$(pair[0]); if(seg) seg.style.width=pct(pair[1])+'%';
+      });
+      const label=$('wpPlanText');
+      if(label) label.textContent='待复习 '+s.due+' · 学习中 '+s.learning+' · 已掌握 '+s.graduated+
+        ' · 未开始 '+s.fresh;
+    }
+  }else{
+    if($('wordPlanBar')) $('wordPlanBar').hidden=true;
+    const done=Object.values(state.wordStats).filter(x=>(x.m||0)>=2).length;
+    $('wordProgress').textContent='已熟练掌握 '+done+' 个单词 · 本单元共 '+(currentUnit().words||[]).length+' 个';
+  }
   drawWordSlots(); drawLetterBank(); renderHeader();
 }
 function drawWordSlots(){
@@ -138,6 +200,7 @@ function judgeWord(){
     if(!wordAssisted){ st.ok++; st.m=Math.min(3,(st.m||0)+1); state.stats.wordRight++; }
     if(v){ v.ok=(v.ok||0)+1; if(!wordAssisted) v.m=Math.min(3,(v.m||0)+1); }
     state.wordStats[en]=st;
+    if(isWordBankUnit(currentUnit())) wbSchedule(en,wordCur[1]||'',true,!!wordAssisted);
     try{ srEnroll(en,wordCur[1]||'',true,false); }catch(e){}
     stopQuestionTimer();
     if(!wordAssisted && Number(state.plan.perCorrect||0)>0)
@@ -148,10 +211,12 @@ function judgeWord(){
     $('wordFeedback').textContent='拼对了！ '+en+'  '+(wordCur[1]||''); $('wordFeedback').className='feedback ok';
     document.querySelectorAll('.letter-slot').forEach(x=>x.classList.add('ok'));
     speak(en); renderHeader(); renderDrawer();
+    showWordExamples(en,false);   // 答对后展开例句巩固，不算提示
     $('wNext').textContent='下一个单词';
   }else{
     SFX.wrong();
     if(v){ v.bad=(v.bad||0)+1; v.m=Math.max(0,(v.m||0)-1); }
+    if(isWordBankUnit(currentUnit())) wbSchedule(en,wordCur[1]||'',false,false);
     try{ srEnroll(en,wordCur[1]||'',false,true); }catch(e){}
     if(state.settings.autoVocab){
       const before=state.vocab.length;
@@ -179,11 +244,17 @@ function showWordAnswer(){
   });
   letters.forEach(l=>delete l.__taken);
   wordSolved=true;
+  /* 看答案不算学会：词库里退回当天复习队列，不能靠翻答案刷毕业 */
+  if(isWordBankUnit(currentUnit())){
+    wbSchedule(wordCur[0],wordCur[1]||'',false,true);
+    saveState(true);
+  }
   SFX.flip();
   $('wordFeedback').textContent='答案：'+wordCur[0]+'（'+wordCur[1]+'）· 记住它，下次自己拼';
   $('wordFeedback').className='feedback ok';
   drawLetterBank(); drawWordSlots();
   speak(wordCur[0]);
+  showWordExamples(wordCur[0],false);
   $('wNext').textContent='下一个单词';
 }
 

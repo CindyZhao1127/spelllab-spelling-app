@@ -20,19 +20,27 @@ function englishLang(){ return speechAccent()==='us' ? 'en-US' : 'en-GB'; }
 function speakLang(text, lang, rate){
   if(!('speechSynthesis' in window)){ toast('当前浏览器不支持朗读','bad'); return; }
   try{
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    /* Chrome 的语音引擎在 cancel() 后紧接着 speak() 时，可能进入「pending 但不出声」
+       的卡死状态，之后整个页面所有朗读入口都会哑掉。这里不再无条件 cancel，
+       改由引擎自己排队；短单词/句子依次读完，不会把朗读链路弄坏。
+       若已经卡死（有 pending 却没在 speaking），先 resume 自救。 */
+    if(synth.pending && !synth.speaking){
+      try{ if(typeof synth.pause==='function') synth.pause();
+           if(typeof synth.resume==='function') synth.resume(); }catch(e){}
+    }
     const u = new SpeechSynthesisUtterance(speechText(text));
     const isZh = /^zh/i.test(lang||'');
     u.lang = lang || englishLang();
     u.rate = typeof rate==='number' ? rate : (isZh ? 1 : (Number(state.settings.rate)||0.9));
     u.pitch = 1;
-    const voices = (window.speechSynthesis.getVoices && window.speechSynthesis.getVoices()) || [];
+    const voices = (synth.getVoices && synth.getVoices()) || [];
     const want = speechAccent()==='us' ? /en[-_]US/i : /en[-_]GB/i;
     const v = isZh
       ? (voices.find(v=>/zh[-_]CN/i.test(v.lang)) || voices.find(v=>/^zh/i.test(v.lang)))
       : (voices.find(v=>want.test(v.lang)) || voices.find(v=>/^en[-_]/i.test(v.lang)));
     if(v) u.voice=v;
-    window.speechSynthesis.speak(u);
+    synth.speak(u);
   }catch(e){ toast('朗读暂不可用','bad'); }
 }
 function speak(text){ speakLang(text, englishLang()); }

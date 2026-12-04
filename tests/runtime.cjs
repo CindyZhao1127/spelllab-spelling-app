@@ -256,7 +256,10 @@ check('DOM id 引用无缺失', () => {
     'screenMenu','screenGame','starTotal','soundBtn','gameTitle','scoreVal','comboVal','accVal','stageInstruction','targetDisplay','progressText','keyboard','handHint','handHintDot','handHintText','resultModal','resultEmoji','resultTitle','resultStars','resultDetail','helpModal','legend','modeGrid','backBtn','brandHome','againBtn','menuBtn','helpBtn','helpCloseBtn',
     'skinBtn','blindBtn','heroDuck','streakVal','checkinTip','duckStage','duckCount','duckInfo','feedBtn','calPrev','calNext','calTitle','calGrid','badgeBtn','badgeCount','levelBtn','badgeModal','badgeGrid','badgeCloseBtn','levelModal','levelList','levelCloseBtn','toast','app','root','screenMenu',
     'wordStatsBtn','wordStatsModal','wordStatSummary','wordStatList','wordStatFocusBtn','wordStatCloseBtn',
-    'unitCard','unitName','unitBar','unitWords','unitDone','unitBad','unitMastered','unitPracticeBtn','unitFocusBtn']);
+    'unitCard','unitName','unitBar','unitWords','unitDone','unitBad','unitMastered','unitPracticeBtn','unitFocusBtn',
+    // 僵尸单词保卫战配置项：$('zXxx') 对应页面上的 td-zXxx
+    'zRows','zSpawn','zHits','zWaves','zPerWave','zCross','zSpeed','zCfgNote',
+    'zombieConfig','zConfigToggle','zStartBtn']);
   const missing = refs.filter(r => !staticIds.has(r) && !dynamic.has(r));
   if(missing.length) throw new Error('缺失 id: ' + missing.join(','));
   return refs.length + ' 个引用，动态按钮 ' + dynamic.size + ' 个';
@@ -1147,6 +1150,60 @@ async function asyncChecks(){
     return '浏览器备份 JSON 恢复后自动写入 .db';
   });
 }
+
+check('整体词库答题闭环：拼对排期、到期识别、毕业退出复习', () => {
+  const o = JSON.parse(run(`JSON.stringify((function(){
+    var oldF=JSON.parse(JSON.stringify(state.filter)),oldM=mode,oldPos=unitPos,oldW=wordCur;
+    var oldStats=JSON.parse(JSON.stringify(state.wordStats)),oldSet=JSON.parse(JSON.stringify(state.settings));
+    state.filter={stageId:'all',gradeId:'all',bookId:'b_wb_primary',volumeId:'all'};
+    unitPos=0; wordCur=null; mode='word'; state.settings.dailyNewWords=1;
+    pickWord();
+    var en=wordCur[0], cn=wordCur[1]||'';
+    letters=en.split('').map(function(ch,i){return {id:i,ch:ch,used:true};});
+    placed=en.split('').map(function(_,i){return i;});
+    wordAssisted=false; wordSolved=false;
+    judgeWord();
+    var s1=JSON.parse(JSON.stringify(state.wordStats[en]||{}));
+    state.wordStats[en].due='2000-1-1';
+    var dueNow=wbIsDue(wbStat(en));
+    for(var i=0;i<5;i++) wbSchedule(en,cn,true,false);
+    var s2=state.wordStats[en];
+    var graduated=!!s2.done && s2.due==='';
+    var inDone=wbStat(en).graduated;
+    state.filter=oldF; mode=oldM; unitPos=oldPos; wordCur=oldW;
+    state.wordStats=oldStats; state.settings=oldSet;
+    return {en:en,box:s1.box,learned:s1.learnedAt===today(),due:s1.due,
+            dueNow:dueNow,graduated:graduated,inDone:inDone};
+  })())`));
+  if (!(o.box===1 && o.learned && /^\d/.test(o.due)))
+    throw new Error('词库首次拼对应建档、计入今日新词并排出复习日：'+JSON.stringify(o));
+  if (!o.dueNow) throw new Error('到期日已过的词应进入复习队列');
+  if (!(o.graduated && o.inDone)) throw new Error('连续拼对 6 次后应毕业，不再自动出现');
+  return o.en+' 首次拼对排期 '+o.due+' · 到期可识别 · 毕业退出队列';
+});
+
+check('单词例句：答对后自动展开英中对照，练习中不泄题', () => {
+  const o = JSON.parse(run(`JSON.stringify((function(){
+    var oldW=wordCur,oldL=letters,oldP=placed,oldSolved=wordSolved,oldAssisted=wordAssisted;
+    var en='cancel';
+    wordCur=[en,'取消'];
+    letters=en.split('').map(function(ch,i){return {id:i,ch:ch,used:true};});
+    placed=en.split('').map(function(_,i){return i;});
+    wordSolved=false; wordAssisted=false;
+    hideWordExamples();
+    var before=$('wordExampleBox').hidden;
+    judgeWord();
+    var after=!$('wordExampleBox').hidden, html=$('wordExampleList').innerHTML;
+    var ex=wordExamples(en,3), cn=ex.length?ex[0][1]:'';
+    wordCur=oldW; letters=oldL; placed=oldP; wordSolved=oldSolved; wordAssisted=oldAssisted;
+    return {before:before,after:after,hasEx:html.indexOf('ex-item')>=0,
+            hasCn:!!cn && html.indexOf(cn)>=0,count:ex.length};
+  })())`));
+  if (o.before !== true) throw new Error('练习中例句应默认收起，避免泄露答案');
+  if (!(o.after && o.hasEx && o.hasCn))
+    throw new Error('答对后应自动展开英中对照例句：'+JSON.stringify(o));
+  return o.count+' 句英中例句 · 答对后展开 · 练习中不提前显示';
+});
 
 let failed = 0;
 (async () => {

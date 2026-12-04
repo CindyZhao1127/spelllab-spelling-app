@@ -3,12 +3,23 @@ function renderLottery(){
   const L=state.lottery, points=Number(state.plan.points)||0;
   const cost=Math.max(1,Number(L.cost)||10);
   const d=ensureLotteryDaily();
+  const cap=lotteryWinLimit(), th=lotteryDoubleAfter(), nowCost=lotteryCostNow();
   $('lotteryPoints').textContent=points;
   $('lotteryCost').value=cost;
-  $('lotteryCostTag').textContent='每次 '+cost+' 分';
-  $('lotteryCostText').textContent=cost;
-  if($('typingPointsInput')) $('typingPointsInput').value=Number(L.typingPoints)||0;
+  $('lotteryCostTag').textContent=nowCost>cost?
+    '基础 '+cost+' 分 · 本次 '+nowCost+' 分':'每次 '+cost+' 分';
+  if($('lotteryRuleText')) $('lotteryRuleText').innerHTML=
+    '点右上角「🎁 抽盲盒」即可开盒，每次基础消耗 <b id="lotteryCostText">'+cost+'</b> 分。'+
+    '<b>抽奖次数不限，没中奖可以一直抽</b>。'+
+    '每天最多中奖 <b>'+cap+'</b> 次（今日已中 <b>'+d.wins+'</b> 次，已抽 <b id="lotteryDailyText">'+
+    d.draws+'</b> 次）；'+
+    (th? '从第 <b>'+th+'</b> 次中奖后，之后每抽一次积分翻倍（2 倍、4 倍……）；':'积分不翻倍；')+
+    '「再抽一次」是免费重抽，不算中奖、也不触发翻倍。奖项概率之和需 ≤ 100%，剩余为「谢谢参与」。';
+  if($('lotteryCostText')) $('lotteryCostText').textContent=cost;
   if($('lotteryDailyText')) $('lotteryDailyText').textContent=d.draws;
+  if($('dailyWinLimitSel')) $('dailyWinLimitSel').value=String(cap);
+  if($('doubleAfterSel')) $('doubleAfterSel').value=String(th);
+  if($('typingPointsInput')) $('typingPointsInput').value=Number(L.typingPoints)||0;
   /* 未解锁时只展示只读奖项，编辑器整体隐藏；所有写操作再经 guardParent 兜底 */
   const locked=!parentUnlocked;
   $('prizeLocked').hidden=!locked;
@@ -16,10 +27,11 @@ function renderLottery(){
   $('prizeLockBadge').textContent=locked?'家长锁定':'已解锁';
   $('prizeLockBadge').classList.toggle('on',!locked);
   const prizes=Array.isArray(L.prizes)?L.prizes:[];
-  $('prizeLockedList').innerHTML=prizes.length?prizes.map(p=>
+  $('prizeLockedList').innerHTML=(prizes.length?prizes.map(p=>
     '<span>'+esc(p.name||'奖项')+' · '+(Number(p.prob)||0)+'% · '+
     (p.autoRedeem?'自动兑换':'待兑换')+'</span>').join(''):
-    '<span>暂无奖项</span>';
+    '<span>暂无奖项</span>')+
+    '<span>每天最多中奖 '+cap+' 次 · '+(th?'第 '+th+' 次中奖后积分翻倍':'不翻倍')+'</span>';
   $('prizeList').innerHTML=prizes.length?prizes.map(p=>
     '<div class="prize-row">'+
       '<input class="field" data-prize-name="'+esc(p.id)+'" value="'+esc(p.name)+'" placeholder="奖项内容">'+
@@ -109,8 +121,10 @@ function resetPrizes(){
 function drawLottery(){
   const L=state.lottery, d=ensureLotteryDaily();
   const cost=lotteryCostNow();
+  const cap=lotteryWinLimit(), th=lotteryDoubleAfter();
+  const canWin=d.wins<cap, wasDoubling=th>0 && d.wins>=th;
   L.cost=Math.max(1,Number(L.cost)||10);   // 基础消耗保持家长设置值，翻倍只作用于本次
-  /* 抽奖不限次数：没中奖可以一直抽，积分够就能继续；不再做每日次数拦截。 */
+  /* 抽奖次数不限；只有当天中奖次数用满才拦住「真实中奖」，改为必谢谢参与。 */
   const points=Number(state.plan.points)||0;
   if(points<cost){ toast('积分不足，本次需要 '+cost+' 分（还差 '+(cost-points)+' 分）','bad'); return null; }
   /* 抽奖与盘面共用 wheelSegments()：结果的名称、下标、颜色都来自指针
@@ -118,8 +132,8 @@ function drawLottery(){
   const segs=wheelSegments();
   if(wheelTotal>100){ toast('奖项概率合计超过 100%，请先调整','bad'); return null; }
   let hit;
-  if(d.won){
-    /* 当天已经中过奖：本次必为「谢谢参与」，不再抽中真实奖项。 */
+  if(!canWin){
+    /* 当天中奖次数已用满：本次必为「谢谢参与」，不再抽中真实奖项。 */
     hit=segs.find(s=>s.index===-1)||{name:'谢谢参与',index:-1,color:WHEEL_THANKS,prob:0};
   }else{
     const total=segs.reduce((a,s)=>a+s.prob,0)||100;
@@ -144,19 +158,27 @@ function drawLottery(){
   L.log.push({t:Date.now(),cost:charge,prize:name,prizeId:prize?prize.id:'',
     autoRedeem:autoRedeem,redeemed:autoRedeem});
   if(L.log.length>LOTTERY_LOG_LIMIT) L.log.splice(0,L.log.length-LOTTERY_LOG_LIMIT);
-  /* 更新当天计数：中奖后 afterWin 归零，之后再抽逐次 +1 供翻倍使用。 */
+  /* 更新当天计数：真实中奖才累加 wins；到达翻倍起点后重置翻倍计数，
+     此后每次未中奖的抽奖 +1，消耗按 2 的幂递增。旧字段 won/afterWin 继续维护。 */
   const wasWon=!!d.won;
-  /* 「再抽一次」是自动兑换的免费重抽，不算中奖：既不锁定当天「必不中奖」，
+  /* 「再抽一次」是自动兑换的免费重抽，不算中奖：既不占用当天中奖次数，
      也不让下次抽奖进入翻倍状态。只有其它真实奖才算中奖。 */
   const realWin=hit.index>=0 && !autoRedeem;
   d.draws++;
-  if(realWin && !wasWon){ d.won=true; d.afterWin=0; }
-  else if(wasWon){ d.afterWin++; }
+  if(realWin){
+    d.wins++;
+    if(!wasWon){ d.won=true; d.afterWin=0; } else d.afterWin++;
+    if(th>0 && d.wins>=th) d.afterDouble=0;
+  }else{
+    if(wasWon) d.afterWin++;
+    if(wasDoubling) d.afterDouble++;
+  }
   saveState(true); renderDrawer();
   /* 结果同步返回给转盘（也方便回归测试）；界面不再弹旧的结果对话框 */
   return {prize:name,index:hit.index,color:hit.color,cost:charge,
     points:Number(state.plan.points)||0,left:lotteryLeft(),
-    realWin:realWin&&!wasWon, doubled:wasWon,
+    wins:d.wins,winCap:cap,doubleAfter:th,
+    realWin:realWin, doubled:wasDoubling,
     autoRedeem:autoRedeem,redeemed:autoRedeem,
     status:autoRedeem?'auto':(realWin?'待兑换':'')};
 }

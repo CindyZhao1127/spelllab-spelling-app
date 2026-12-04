@@ -9,31 +9,47 @@ let wheelSegs=[], wheelRotation=0, wheelSpinning=false, wheelInvalid=false, whee
 let wheelHit=-99;
 
 /* ---- 抽奖的「按天」状态 ----
-   抽奖不限次数：没中奖永远按基础积分抽；只有抽中真实奖品（不含「再抽一次」
-   这种自动兑换的免费重抽）才算中奖，当天最多中奖一次，中奖后再抽消耗按 2 的幂
-   逐次翻倍（第 1 次再抽 2 倍、第 2 次 4 倍……）直到硬上限。换天自动清零。 */
+   抽奖次数不限；「每天最多中奖几次」和「从第几次中奖后翻倍」由家长配置。
+   只有真实奖品（不含「再抽一次」这种自动兑换的免费重抽）算中奖；中奖次数
+   用满后当天再抽必为「谢谢参与」。到达翻倍起点后，之后每抽一次消耗按 2 的幂
+   递增（2 倍、4 倍……）直到硬上限。换天自动清零。 */
 function ensureLotteryDaily(){
   const L=state.lottery;
   if(!L.daily || typeof L.daily!=='object' || Array.isArray(L.daily))
     L.daily=clone(DEFAULT_LOTTERY.daily);
   const d=L.daily, tk=today();
-  if(d.date!==tk){ d.date=tk; d.draws=0; d.won=false; d.afterWin=0; }
+  if(d.date!==tk){ d.date=tk; d.draws=0; d.won=false; d.afterWin=0; d.wins=0; d.afterDouble=0; }
   d.draws=Math.max(0,Math.round(Number(d.draws)||0));
   d.afterWin=Math.max(0,Math.round(Number(d.afterWin)||0));
   d.won=!!d.won;
+  /* 老存档 / 测试直接塞的 daily 只有 won/afterWin：按默认「中 1 次后翻倍」补齐新计数。 */
+  if(d.wins==null) d.wins=d.won?1:0;
+  d.wins=Math.max(0,Math.round(Number(d.wins)||0));
+  if(d.won && d.wins===0) d.wins=1;
+  if(d.wins>0) d.won=true;
+  if(d.afterDouble==null) d.afterDouble=d.wins?d.afterWin:0;
+  d.afterDouble=Math.max(0,Math.min(30,Math.round(Number(d.afterDouble)||0)));
   return d;
 }
-function lotteryDailyLimit(){
-  return Math.max(1,Math.min(10,Math.round(Number(state.lottery.dailyLimit)||3)));
+/* 每天最多中奖次数（1～10），默认 1。 */
+function lotteryWinLimit(){
+  return Math.max(1,Math.min(LOTTERY_WIN_LIMIT_MAX,
+    Math.round(Number(state.lottery.dailyWinLimit)||1)));
+}
+/* 从第几次中奖后开始翻倍；0 = 永不翻倍。 */
+function lotteryDoubleAfter(){
+  const v=Number(state.lottery.doubleAfterWin);
+  return (state.lottery.doubleAfterWin==null || !isFinite(v))?1:
+    Math.max(0,Math.min(LOTTERY_DOUBLE_MAX,Math.round(v)));
 }
 /* 抽奖不限次数：剩余次数恒为「无限」，counts 仅用于展示今日已抽次数。 */
 function lotteryLeft(){ return Infinity; }
-/* 本次抽奖实际消耗：没中奖时恒为基础分；真实中奖后按 2^(afterWin+1) 翻倍
-   （「再抽一次」是自动兑换的免费重抽，不算中奖，不进入翻倍状态）。 */
+/* 本次抽奖实际消耗：到达翻倍起点前恒为基础分；之后每抽一次 2 的幂递增。 */
 function lotteryCostNow(){
   const d=ensureLotteryDaily();
   const base=Math.max(1,Number(state.lottery.cost)||10);
-  const mult=d.won?Math.pow(2,d.afterWin+1):1;
+  const th=lotteryDoubleAfter();
+  const mult=(th>0 && d.wins>=th)?Math.pow(2,d.afterDouble+1):1;
   return Math.min(LOTTERY_COST_CAP,Math.round(base*mult));
 }
 
@@ -125,18 +141,21 @@ function syncWheelButtons(){
   const points=Number(state.plan.points)||0;
   const d=ensureLotteryDaily();
   const cost=lotteryCostNow();
+  const cap=lotteryWinLimit(), th=lotteryDoubleAfter();
+  const capped=d.wins>=cap, doubling=th>0 && d.wins>=th;
   const disabled=wheelSpinning||wheelInvalid||points<cost;
   $('btnSpin').disabled=disabled;
   $('wheelHub').classList.toggle('off',disabled);
-  $('wheelWarn').classList.toggle('show',wheelInvalid||d.won);
+  $('wheelWarn').classList.toggle('show',wheelInvalid||capped||doubling);
   $('wheelWarn').textContent=wheelInvalid?
     '奖项概率合计 '+wheelTotal+'%，超过 100%。请家长解锁后在「抽奖」页调整，暂时不能抽奖。':
-    d.won? '今天已经中过奖啦！再抽不会再中奖，且消耗翻倍为 '+cost+' 分。':
-    cost>Math.max(1,Number(state.lottery.cost)||10)? '本次消耗已翻倍为 '+cost+' 分。':'';
+    capped? '今天已中奖 '+d.wins+' 次（上限 '+cap+' 次），再抽不会再中奖'+
+      (doubling?'，本次消耗 '+cost+' 分。':'。'):
+    doubling? '已触发翻倍：本次消耗 '+cost+' 分。':'';
   $('wheelPoints').textContent=points;
   $('wheelCost').textContent=cost;
   if($('wheelDaily')) $('wheelDaily').textContent=d.draws;
-  if($('btnSpin')) $('btnSpin').textContent=d.won?'再抽一次（翻倍）':'开始抽奖';
+  if($('btnSpin')) $('btnSpin').textContent=capped?(doubling?'再抽一次（翻倍）':'继续抽奖'):'开始抽奖';
 }
 function openWheel(){
   if(wheelSpinning) return;

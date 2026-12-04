@@ -50,6 +50,8 @@
 
 **音标词典**：`word-phonetics.json`（`spelllab.phonetics.v1`，7780 条）由 `build_phonetics.py` 从 `source/wordbank/` 的原始 `usphone/ukphone` 提取（英美双音标 5303 条），由 `tools/build.py` 内嵌；单词卡片默认显示音标、跟随口音设置选英美，练习设置或卡片按钮可关闭，生词本同步显示。和释义一样不写入存档。词库**不写进存档**：作为虚拟单元运行时注入，孩子的掌握进度按单词记在各自档案的 `wordStats` 里，因此多档案互不干扰、备份体积也不膨胀。
 
+**单词例句**：`word-examples.json`（`spelllab.wordexamples.v1`，5209 词 / 12785 句）由 `build_examples.py` 生成：教材包的句子优先（最贴近课本），不足部分用 Tatoeba 英中对齐句库（https://tatoeba.org ，CC BY 2.0 FR）按单词索引补足，每词最多 3 句，译文经 OpenCC 统一转成简体。Tatoeba 三份周导出（`eng_sentences.tsv.bz2` / `cmn_sentences.tsv.bz2` / `eng-cmn_links.tsv.bz2`，见脚本头部地址）约 27MB，只放在构建机临时目录，不进仓库；产物由 `tools/build.py` 内嵌进前端，应用内标注来源与许可。覆盖率：小学 98% / 初中 90% / 高考 88% / 四级 79% / 六级 59% / IT商务 63%。
+
 **数据来源与许可**：小学 / 初中来自本项目教材包；高考 / 四六级 / IT / 商务来自开源项目 [qwerty-learner](https://github.com/2778354388/qwerty-learner)（MIT 许可），原始 JSON 保留在 `source/wordbank/` 便于复现，中文释义经清洗（去词性前缀、音标、冗余义项，截断到 22 字）。词库供学习参考，不保证与最新考试大纲逐词一致。小学 / 初中汇总词数少于教材包原始词数，是因为跨册按英文去重、并剔除了应用不支持的词组 / 缩写 / 带括号条目。
 
 ## 怎么导入

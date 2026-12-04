@@ -7,6 +7,6 @@ const PROFILE_FIELDS = [
 const PROFILE_PLAN_CHILD = ['points','ledger','results','since','lastEval'];
 const PROFILE_LOTTERY_CHILD = ['log','daily'];
 const PROFILE_PLAN_SHARED = ['enabled','type','target','reward','penalty','perCorrect'];
-const PROFILE_LOTTERY_SHARED = ['cost','typingPoints','dailyLimit','prizes','legacyPrizeFix'];
+const PROFILE_LOTTERY_SHARED = ['cost','typingPoints','dailyLimit','dailyWinLimit','doubleAfterWin','prizes','legacyPrizeFix'];
 const PROFILE_SHARED_FIELDS = ['parent','textbooks','grades','books','custom','customMeta','system','unitMeta'];
 const PROFILE_DEFAULT_NAME = '默认档案';

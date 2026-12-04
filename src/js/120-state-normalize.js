@@ -23,6 +23,19 @@ function normalizeState(s){
   ['progress','wordStats','unitMeta'].forEach(k=>{
     if(!out[k] || typeof out[k]!=='object' || Array.isArray(out[k])) out[k]={};
   });
+  /* 整体词库间隔复习：老存档里已拼对 2 次以上的词直接算学过，从今天起
+     进入复习队列，避免把旧进度全当新词再学一遍；只处理带复习字段的词条。 */
+  Object.keys(out.wordStats).forEach(function(k){
+    const r=out.wordStats[k];
+    if(!r || typeof r!=='object' || Array.isArray(r)) return;
+    if(!r.learnedAt && !r.done && !r.box){
+      if((Number(r.m)||0)>=2){ r.learnedAt='2000-1-1'; r.box=2; r.due=today(); }
+      return;
+    }
+    r.box=Math.max(0,Math.min(6,Math.round(Number(r.box)||0)));
+    if(r.done) r.due='';
+    else if(r.due && !/^\d{1,4}-\d{1,2}-\d{1,2}$/.test(String(r.due))) delete r.due;
+  });
   /* 记忆进阶：把 srs/stars/dictBest 规范为纯对象，剔除非法条目。 */
   if(!out.memo || typeof out.memo!=='object' || Array.isArray(out.memo)) out.memo={};
   ['srs','stars','dictBest','paperDict'].forEach(k=>{
@@ -145,14 +158,25 @@ function normalizeState(s){
   if(out.lottery.log.length>LOTTERY_LOG_LIMIT) out.lottery.log=out.lottery.log.slice(-LOTTERY_LOG_LIMIT);
   /* 打字得分转换：允许 0（纯娱乐不积分）～ 99；默认 1。 */
   out.lottery.typingPoints=Math.max(0,Math.min(99,Math.round(Number(out.lottery.typingPoints)||0)));
-  /* 每天抽奖上限：1～10 次，默认 3。 */
+  /* 旧字段「每天抽奖次数」仅兼容旧存档：抽奖早已不限次。 */
   out.lottery.dailyLimit=Math.max(1,Math.min(10,Math.round(Number(out.lottery.dailyLimit)||3)));
-  /* 当天抽奖计数：跨天自动清零；字段缺失/类型错误都回退到干净计数。 */
+  /* 每天最多中奖次数 1～10；从第几次中奖后翻倍，0 = 不翻倍。 */
+  out.lottery.dailyWinLimit=Math.max(1,Math.min(LOTTERY_WIN_LIMIT_MAX,
+    Math.round(Number(out.lottery.dailyWinLimit)||1)));
+  const dblRaw=Number(out.lottery.doubleAfterWin);
+  out.lottery.doubleAfterWin=(out.lottery.doubleAfterWin==null || !isFinite(dblRaw))?1:
+    Math.max(0,Math.min(LOTTERY_DOUBLE_MAX,Math.round(dblRaw)));
+  /* 当天计数：老存档只有 won/afterWin，按默认「中 1 次后翻倍」映射成 wins/afterDouble。 */
   const dl=out.lottery.daily;
-  out.lottery.daily=(dl && typeof dl==='object' && !Array.isArray(dl) && typeof dl.date==='string')?{
-    date:dl.date, draws:Math.max(0,Math.round(Number(dl.draws)||0)),
-    won:!!dl.won, afterWin:Math.max(0,Math.round(Number(dl.afterWin)||0))
-  }:clone(DEFAULT_LOTTERY.daily);
+  if(dl && typeof dl==='object' && !Array.isArray(dl) && typeof dl.date==='string'){
+    const wins=dl.wins==null?(dl.won?1:0):Math.max(0,Math.round(Number(dl.wins)||0));
+    const after=Math.max(0,Math.round(Number(dl.afterWin)||0));
+    out.lottery.daily={date:dl.date,
+      draws:Math.max(0,Math.round(Number(dl.draws)||0)),
+      won:wins>0||!!dl.won, afterWin:after, wins:wins,
+      afterDouble:dl.afterDouble==null?(wins?after:0):
+        Math.max(0,Math.round(Number(dl.afterDouble)||0))};
+  }else out.lottery.daily=clone(DEFAULT_LOTTERY.daily);
   if(out.session && typeof out.session!=='object') out.session=null;
   out.parent=Object.assign({},DEFAULT_PARENT,
     (s.parent&&typeof s.parent==='object')?s.parent:{});
@@ -172,6 +196,9 @@ function normalizeState(s){
   if(['auto','ordered','shuffle'].indexOf(st.wordLetterOrder)<0) st.wordLetterOrder='auto';
   /* 音标提示默认打开；老存档缺字段时不会突然关掉 */
   if(st.showPhonetic!==false) st.showPhonetic=true;
+  /* 整体词库每天新学上限：0 表示不限，老存档默认 20 */
+  const dnw=Number(st.dailyNewWords);
+  st.dailyNewWords=Number.isFinite(dnw)?Math.max(0,Math.min(500,Math.round(dnw))):20;
   if(!DIFFICULTY[st.difficulty]) st.difficulty='normal';
   if(st.timerMode!=='countdown') st.timerMode='count';
   /* 发音练习成绩：老存档补空结构，记录限长 200 条，避免备份无限增大。 */

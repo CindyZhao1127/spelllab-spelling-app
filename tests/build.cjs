@@ -11,6 +11,7 @@ const MARK_JS = '/* __SPELLLAB_JS_MODULES__ */';
 const MARK_BANK = '__SPELLLAB_WORDBANK_DATA__';
 const MARK_DETAIL = '__SPELLLAB_WORD_DETAILS__';
 const MARK_PHON = '__SPELLLAB_PHONETICS__';
+const MARK_EX = '__SPELLLAB_WORD_EXAMPLES__';
 const bankDir = path.join(root, 'textbooks', 'wordbank');
 const bankKeys = ['primary', 'junior', 'gaokao', 'cet4', 'cet6', 'itbiz'];
 function wordDetailsLiteral(){
@@ -20,6 +21,10 @@ function wordDetailsLiteral(){
 function phoneticsLiteral(){
   const obj = JSON.parse(fs.readFileSync(path.join(root, 'textbooks', 'word-phonetics.json'), 'utf8'));
   return JSON.stringify(obj.phones);
+}
+function examplesLiteral(){
+  const obj = JSON.parse(fs.readFileSync(path.join(root, 'textbooks', 'word-examples.json'), 'utf8'));
+  return JSON.stringify(obj.examples);
 }
 // 与 tools/build.py 一致：把词库 JSON 压成数组字面量注入数据模块
 function wordbankLiteral(){
@@ -69,9 +74,11 @@ check('src/ 重建结果与 SpellLab.html 字节一致', () => {
   assert(js.indexOf(MARK_BANK) >= 0, '数据模块缺少词库占位标记');
   assert(js.indexOf(MARK_DETAIL) >= 0, '数据模块缺少释义占位标记');
   assert(js.indexOf(MARK_PHON) >= 0, '数据模块缺少音标占位标记');
+  assert(js.indexOf(MARK_EX) >= 0, '数据模块缺少例句占位标记');
   js = js.replace(MARK_BANK, wordbankLiteral());
   js = js.replace(MARK_DETAIL, wordDetailsLiteral());
   js = js.replace(MARK_PHON, phoneticsLiteral());
+  js = js.replace(MARK_EX, examplesLiteral());
   const rebuilt = shell.replace(MARK_JS, js);
   const current = fs.readFileSync(htmlPath, 'utf8');
   // Windows 下 git checkout 会把产物转成 CRLF，源码模块是 LF；按行尾归一化后比较内容。
@@ -179,5 +186,26 @@ check('英美音标词典已内嵌且覆盖常用词', () => {
   return count + ' 条音标已内嵌（英美双音标 ' + both + ' 条，跟随口音设置）';
 });
 
-console.log('\n合计 6 项，失败 ' + fail + ' 项');
+check('单词例句包已内嵌且中英对照齐全', () => {
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  assert(html.indexOf(MARK_EX) < 0, '产物中残留例句占位标记');
+  const start = html.indexOf('const WORD_EXAMPLES');
+  assert(start >= 0, '产物缺少 WORD_EXAMPLES 常量');
+  const eq = html.indexOf('=', start), open = html.indexOf('{', eq);
+  const end = jsonEnd(html, open);
+  assert(end > open, 'WORD_EXAMPLES 对象边界解析失败');
+  const ex = JSON.parse(html.slice(open, end));
+  const count = Object.keys(ex).length;
+  assert(count > 5000, '例词条数不足：' + count);
+  ['apple', 'cancel', 'beautiful', 'travel'].forEach(w => {
+    assert(Array.isArray(ex[w]) && ex[w].length > 0 && ex[w].length <= 3,
+      w + ' 例句数量异常');
+    ex[w].forEach(p => assert(Array.isArray(p) && p.length === 2 &&
+      /[A-Za-z]/.test(p[0]) && /[\u4e00-\u9fff]/.test(p[1]),
+      w + ' 例句缺少英文或中文'));
+  });
+  return count + ' 词英中对照例句已内嵌（每词最多 3 句，教材优先 + Tatoeba CC BY）';
+});
+
+console.log('\n合计 7 项，失败 ' + fail + ' 项');
 if(fail) process.exitCode = 1;

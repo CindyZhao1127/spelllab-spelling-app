@@ -229,11 +229,16 @@ function phonicsGroup(word){
 const DEFAULT_PHONICS = {done:{},textbookDone:{},correct:0,attempted:0};
 const DEFAULT_PLAN = {enabled:false,type:'units',target:3,reward:20,penalty:10,perCorrect:1,
   points:0,ledger:[],results:{},since:'',lastEval:''};
-/* lottery.typingPoints：打字练习每局兑换的积分；lottery.dailyLimit：每天最多抽奖次数；
-   lottery.daily：按天滚动的抽奖记录（draws 当天已抽次数、won 当天是否已中奖、
-   afterWin 中奖后又抽了几次，用来按 2 的幂递增消耗）。 */
-const DEFAULT_LOTTERY = {cost:10,typingPoints:1,dailyLimit:3,
-  prizes:clone(DEFAULT_PRIZES),log:[],daily:{date:'',draws:0,won:false,afterWin:0}};
+/* lottery.typingPoints：打字练习每局兑换的积分；lottery.dailyLimit：旧版「每天抽奖次数」，
+   抽奖早已不限次，仅保留兼容旧存档不再参与判定。
+   lottery.dailyWinLimit：每天最多中几次真实奖（「再抽一次」这种自动兑换不算）；
+   lottery.doubleAfterWin：从第几次中奖之后开始逐次翻倍（0 = 永不翻倍）。
+   lottery.daily：按天滚动记录（draws 当天已抽、won 当天是否中过、afterWin 自首次中奖
+   后的抽数（旧字段），wins 当天真实中奖数、afterDouble 翻倍开始后的抽数）。 */
+const DEFAULT_LOTTERY = {cost:10,typingPoints:1,dailyLimit:3,dailyWinLimit:1,doubleAfterWin:1,
+  prizes:clone(DEFAULT_PRIZES),log:[],
+  daily:{date:'',draws:0,won:false,afterWin:0,wins:0,afterDouble:0}};
+const LOTTERY_WIN_LIMIT_MAX = 10, LOTTERY_DOUBLE_MAX = 10;
 const LOTTERY_COST_CAP = 99999;   // 翻倍消耗的硬上限，避免 2^n 溢出
 const LEDGER_LIMIT = 200, LOTTERY_LOG_LIMIT = 100, SESSION_MAX_AGE = 7*24*3600*1000;
 
