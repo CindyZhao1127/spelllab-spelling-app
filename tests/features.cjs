@@ -2613,7 +2613,9 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
       var wasHidden=box.hidden;
       state.settings.showPhonetic=false; var hidden=updatePhonetic(), nowHidden=box.hidden;
       state.settings.accent=oldAccent; state.settings.showPhonetic=oldShow; wordCur=oldWord;
+      var ecdict=wordPhonetic('confirmation');
       return {uk:uk,us:us,shown:shown,wasHidden:wasHidden,hidden:hidden,nowHidden:nowHidden,
+              ecdict:ecdict,
               missing:wordPhonetic('zzzznotaword'),legacy:normalizeState({settings:{}}).settings.showPhonetic};
     })())`));
     assert(o.uk && o.us && o.uk!==o.us, 'cancel 应有英美两套不同音标：'+JSON.stringify(o));
@@ -2621,7 +2623,9 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
     assert(o.shown===o.us && o.wasHidden===false, '开启时卡片应显示当前口音音标');
     assert(o.hidden==='' && o.nowHidden===true, '关闭时卡片应隐藏音标');
     assert(o.missing==='' && o.legacy===true, '未收录词应不显示，老存档默认开启');
-    return '英美音标 '+o.uk+' / '+o.us+' · 卡片开关与老存档兼容';
+    assert(/^\/.+\/$/.test(o.ecdict) && /meɪʃən/.test(o.ecdict),
+      'ECDICT 补全词 confirmation 应显示音标：'+o.ecdict);
+    return '英美音标 '+o.uk+' / '+o.us+' · ECDICT 补全 '+o.ecdict+' · 卡片开关与老存档兼容';
   });
 
   check('整体词库复习：间隔升级、答错回炉、一键毕业与老存档迁移', () => {

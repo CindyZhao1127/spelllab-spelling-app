@@ -48,7 +48,7 @@
 
 **详细释义**：`word-details.json`（`spelllab.worddetails.v1`，8177 条）由 `build_word_details.py` 从 `source/wordbank/` 的原始 `trans` 多义项合并去重生成，教材词缺的用自带中文兜底；同样由 `tools/build.py` 内嵌，练习时点「详细释义」展开、默认仍显示常用义，不写入存档。
 
-**音标词典**：`word-phonetics.json`（`spelllab.phonetics.v1`，7780 条）由 `build_phonetics.py` 从 `source/wordbank/` 的原始 `usphone/ukphone` 提取（英美双音标 5303 条），由 `tools/build.py` 内嵌；单词卡片默认显示音标、跟随口音设置选英美，练习设置或卡片按钮可关闭，生词本同步显示。和释义一样不写入存档。词库**不写进存档**：作为虚拟单元运行时注入，孩子的掌握进度按单词记在各自档案的 `wordStats` 里，因此多档案互不干扰、备份体积也不膨胀。
+**音标词典**：`word-phonetics.json`（`spelllab.phonetics.v1`，7780 条）由 `build_phonetics.py` 从 `source/wordbank/` 的原始 `usphone/ukphone` 提取（英美双音标 5303 条）；qwerty 原始词库里音标字段为空的 488 个词（多为 IT / 商务词汇），用开源词典 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 许可）的 `phonetic` 补全了 439 个英式音标（旧式 DJ 符号归一为 IPA），抽取结果存 `source/ecdict-phonetics.json`（10.8 KB，随仓库分发；66 MB 的 `ecdict.csv` 不入库）。产物由 `tools/build.py` 内嵌；单词卡片默认显示音标、跟随口音设置选英美，只有一套时回退，练习设置或卡片按钮可关闭，生词本同步显示。仍有 49 个词两个音标都为空（ECDICT 也没有收录），卡片会自动隐藏音标。和释义一样不写入存档。词库**不写进存档**：作为虚拟单元运行时注入，孩子的掌握进度按单词记在各自档案的 `wordStats` 里，因此多档案互不干扰、备份体积也不膨胀。重建补全数据：下载 `ecdict.csv` 后先跑 `build_phonetics.py --extract-ecdict <csv路径>`，再跑 `build_phonetics.py`。
 
 **单词例句**：`word-examples.json`（`spelllab.wordexamples.v1`，5209 词 / 12785 句）由 `build_examples.py` 生成：教材包的句子优先（最贴近课本），不足部分用 Tatoeba 英中对齐句库（https://tatoeba.org ，CC BY 2.0 FR）按单词索引补足，每词最多 3 句，译文经 OpenCC 统一转成简体。Tatoeba 三份周导出（`eng_sentences.tsv.bz2` / `cmn_sentences.tsv.bz2` / `eng-cmn_links.tsv.bz2`，见脚本头部地址）约 27MB，只放在构建机临时目录，不进仓库；产物由 `tools/build.py` 内嵌进前端，应用内标注来源与许可。覆盖率：小学 98% / 初中 90% / 高考 88% / 四级 79% / 六级 59% / IT商务 63%。
 

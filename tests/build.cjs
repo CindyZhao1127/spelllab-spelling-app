@@ -182,6 +182,9 @@ check('英美音标词典已内嵌且覆盖常用词', () => {
   assert(count > 7000, '音标词条数不足：' + count);
   assert(phones.cancel && (phones.cancel.uk || phones.cancel.us), 'cancel 缺音标');
   assert(phones.apple && phones.nice, '常用词音标缺失');
+  assert(phones.confirmation && (phones.confirmation.uk || phones.confirmation.us),
+    'ECDICT 补全的 confirmation 缺音标');
+  assert(/^ˌ?kɒnf/.test(phones.confirmation.uk || ''), 'confirmation 补全音标格式异常');
   const both = Object.values(phones).filter(p => p.uk && p.us).length;
   return count + ' 条音标已内嵌（英美双音标 ' + both + ' 条，跟随口音设置）';
 });
