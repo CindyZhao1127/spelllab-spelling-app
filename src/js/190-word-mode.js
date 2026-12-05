@@ -210,7 +210,7 @@ function judgeWord(){
     saveState(true);
     $('wordFeedback').textContent='拼对了！ '+en+'  '+(wordCur[1]||''); $('wordFeedback').className='feedback ok';
     document.querySelectorAll('.letter-slot').forEach(x=>x.classList.add('ok'));
-    speak(en); renderHeader(); renderDrawer();
+    speak(en,wordCur[1]); renderHeader(); renderDrawer();
     showWordExamples(en,false);   // 答对后展开例句巩固，不算提示
     $('wNext').textContent='下一个单词';
   }else{
@@ -253,7 +253,7 @@ function showWordAnswer(){
   $('wordFeedback').textContent='答案：'+wordCur[0]+'（'+wordCur[1]+'）· 记住它，下次自己拼';
   $('wordFeedback').className='feedback ok';
   drawLetterBank(); drawWordSlots();
-  speak(wordCur[0]);
+  speak(wordCur[0],wordCur[1]);
   showWordExamples(wordCur[0],false);
   $('wNext').textContent='下一个单词';
 }

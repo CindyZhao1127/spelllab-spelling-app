@@ -2549,8 +2549,9 @@ body.td-typing #typingView { height: 100%; }
         <div class="setting-row"><span>朗读口音 / 拼读标准</span><span class="sel"><select id="accentSel"><option value="uk">英式 UK</option><option value="us">美式 US</option></select></span></div>
         <div class="subtle" style="margin-top:8px">统一控制朗读发音与拼读音节切分（音节数据来自 soundwhy.com）。如 marathon：英式 ma / ra / thon，美式 mar / a / thon。</div>
         <div class="setting-row"><span>拼完句子后自动朗读整句</span><button class="switch" data-set="speakOnFinish" id="swSpeakOnFinish"></button></div>
+        <div class="setting-row"><span>朗读英文后跟读中文意思</span><button class="switch" data-set="speakChinese" id="swSpeakChinese"></button></div>
         <div class="setting-row"><span>朗读延迟 <b id="speakDelayVal">120</b> ms</span><input class="rate" type="range" id="speakDelayRange" min="0" max="600" step="20" value="120"></div>
-        <div class="subtle" style="margin-top:8px">完成音效播完后朗读完整英文句子；默认 120ms，调到 0 可几乎立即朗读。成功卡片上也能重听。</div>
+        <div class="subtle" style="margin-top:8px">完成音效播完后朗读完整英文句子；默认 120ms，调到 0 可几乎立即朗读。成功卡片上也能重听。打开「跟读中文意思」后，每次朗读英文会接着用中文语音读出释义（需系统装有中文语音）。</div>
         <div class="setting-row"><span>练习计时方式</span><span class="sel"><select id="timerModeSel"><option value="count">只显示用时</option><option value="countdown">倒计时</option></select></span></div>
         <div class="setting-row"><span>难度</span><span class="sel"><select id="difficultySel"><option value="easy">简单</option><option value="normal">正常</option><option value="hard">困难</option></select></span></div>
         <div class="subtle" style="margin-top:8px">简单 120 秒 / 两级提示 / 多露 1 个字母；正常 60 秒 / 两级提示；困难 35 秒 / 只有首字母提示。选「倒计时」时到点自动显示答案，选「只显示用时」不限时。</div>

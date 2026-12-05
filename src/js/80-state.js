@@ -3,7 +3,7 @@ const KEY = 'spelllab.state.v1';
 const DEFAULT_STATE = {
   progress:{}, wrong:[], wordStats:{}, history:[], bestTimes:{},
   stats:{attempted:0,correct:0,streak:0,best:0,today:'',todayDone:0,todayRight:0,wordRight:0},
-  settings:{showHints:true,speakOnFinish:true,speakDelayMs:120,ignoreCase:true,smart:true,
+  settings:{showHints:true,speakOnFinish:true,speakDelayMs:120,speakChinese:false,ignoreCase:true,smart:true,
     rate:0.9,sound:true,volume:0.35,letterBoxes:true,revealLetters:0,wordGap:22,
     timerMode:'count',difficulty:'normal',autoVocab:true,askResume:true,askNextUnit:true,accent:'uk',
     showGrammar:false,wordLetterOrder:'auto',showPhonetic:true,dailyNewWords:20},

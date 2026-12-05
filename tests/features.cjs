@@ -65,7 +65,7 @@ class FakeAudioContext {
   }
   resume(){ this.state = 'running'; }
 }
-const local = new Map(), scheduled = [], spoken = [], fetchCalls = [], beacons = [], downloads = [];
+const local = new Map(), scheduled = [], spoken = [], spokenLangs = [], fetchCalls = [], beacons = [], downloads = [];
 let cancelCount = 0;
 function fakeFetch(url, opt){
   const p = String(url).split('/api/')[1] || '';
@@ -106,7 +106,7 @@ const sandbox = {
 sandbox.window = {
   __SPELLLAB_DESKTOP__: {mode:'http', version:'1.0.0', port:8790, base:'/api'},
   speechSynthesis: { getVoices: () => [], cancel(){ cancelCount++; },
-    speak(u){ spoken.push(u.text); }, pending:false, speaking:false, resume(){} },
+    speak(u){ spoken.push(u.text); spokenLangs.push(u.lang); }, pending:false, speaking:false, resume(){} },
   AudioContext: FakeAudioContext,
   addEventListener(){}
 };
@@ -2988,6 +2988,21 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
     assert(spoken.length === 3, '连续朗读应全部送出: ' + JSON.stringify(spoken));
     assert(cancelCount === 0, '朗读前仍调用 cancel()，会让 Chrome 语音引擎卡死并全局无声: ' + cancelCount);
     return '连续 3 次朗读全部送出，cancel 调用 0 次';
+  });
+
+  check('朗读英文后跟读中文意思：开关控制、英文在前、老存档默认关闭', () => {
+    spoken.length = 0; spokenLangs.length = 0;
+    run("state.settings.speakChinese=false; speak('apple','苹果');");
+    assert(spoken.length === 1 && spoken[0] === 'apple',
+      '开关关闭时不应读中文: ' + JSON.stringify(spoken));
+    run("state.settings.speakChinese=true; speak('apple','苹果');");
+    assert(spoken.length === 3 && spoken[1] === 'apple' && spoken[2] === '苹果',
+      '开启时应先读英文再读中文: ' + JSON.stringify(spoken));
+    assert(spokenLangs[2] === 'zh-CN', '中文应使用中文语音: ' + JSON.stringify(spokenLangs));
+    run("state.settings.speakChinese=false;");
+    const legacy = JSON.parse(run("JSON.stringify(normalizeState({settings:{}}).settings.speakChinese)"));
+    assert(legacy === false, '老存档默认不应突然跟读中文: ' + legacy);
+    return '关闭只读英文，开启后 /apple/ → 苹果（zh-CN），老存档默认关闭';
   });
 
   const failed = results.filter(r => r[1] === 'FAIL');

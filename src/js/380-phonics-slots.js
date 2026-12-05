@@ -115,7 +115,7 @@ function phShow(){
   const first=$('phSlots').querySelector('input');
   if(first) first.focus(); else { try{ $('phInput').focus(); }catch(e){} }
 }
-function phSpeak(){ if(phLast && typeof speak==='function') speak(phLast[0]); }
+function phSpeak(){ if(phLast && typeof speak==='function') speak(phLast[0],phLast[1]); }
 /* 当前拼读词是否已在生词本 */
 function phInVocab(){
   if(!phLast) return false;

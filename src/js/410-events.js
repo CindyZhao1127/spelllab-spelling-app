@@ -110,7 +110,7 @@ function bind(){
     saveState(true);
     if(typeof phShow==='function' && phLesson && phLast && !phSolved)
       phBuildSlots(phLast[0], $('phMode')&&$('phMode').value==='read');
-    if(typeof speak==='function' && phLast) speak(phLast[0]);
+    if(typeof speak==='function' && phLast) speak(phLast[0],phLast[1]);
   };
   if($('accentSel')) $('accentSel').addEventListener('change',e=>setAccent(e.target.value));
   if($('accentSwitch')) $('accentSwitch').addEventListener('click',e=>{
@@ -189,7 +189,7 @@ function bind(){
     switch(b.id){
       case 'sPrev': gotoQuestion(-1); break;
       case 'sNext': gotoQuestion(1); break;
-      case 'sSpeak': speak(cq.q.en); break;
+      case 'sSpeak': speak(cq.q.en,cq.q.cn); break;
       case 'sPron': if(cq.q) pronOpen(cq.q.en,'句子练习'); break;
       case 'sStar': starQuestionWords(); break;
       case 'sHints': setSetting('showHints',!state.settings.showHints); break;
@@ -203,7 +203,7 @@ function bind(){
   $('toolbarWord').addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
     switch(b.id){
-      case 'wSpeak': if(wordCur) speak(wordCur[0]); break;
+      case 'wSpeak': if(wordCur) speak(wordCur[0],wordCur[1]); break;
       case 'wPron': if(wordCur) pronOpen(wordCur[0],'单词速记'); break;
       case 'wStar': starCurrentWord(); break;
       case 'wShuffle': pickWord(); break;
@@ -239,7 +239,7 @@ function bind(){
     const b=e.target.closest&&e.target.closest('[data-ex]');
     if(!b || !wordCur) return;
     const item=wordExamples(wordCur[0],3)[Number(b.dataset.ex)];
-    if(item) speak(item[0]);
+    if(item) speak(item[0],item[1]);
   });
   /* 整体词库：一键标记掌握 / 撤销，毕业的词不再进入自动复习 */
   if($('btnWordGraduate')) $('btnWordGraduate').addEventListener('click',()=>{
@@ -279,7 +279,7 @@ function bind(){
       case 'cMenu': openDrawer(true); break;
     }
   });
-  $('scSpeak').addEventListener('click',()=>speak(currentQuestion().q.en));
+  $('scSpeak').addEventListener('click',()=>{ const q=currentQuestion().q; speak(q.en,q.cn); });
   $('scNext').addEventListener('click',()=>{ if(mode==='chunk') chunkNextQuestion(1); else gotoQuestion(1); });
   /* 发音练习弹窗：开始 / 停止 / 再读一次 / 听标准发音 / 关闭 */
   if($('pronStart')) $('pronStart').addEventListener('click',pronStart);
@@ -414,7 +414,7 @@ function bind(){
   $('vocabList').addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('button');
     if(b){
-      if(b.dataset.vocabSpeak){ const v=state.vocab.find(x=>x.id===b.dataset.vocabSpeak); if(v) speak(v.en); }
+      if(b.dataset.vocabSpeak){ const v=state.vocab.find(x=>x.id===b.dataset.vocabSpeak); if(v) speak(v.en,v.cn); }
       else if(b.dataset.vocabPron){ const v=state.vocab.find(x=>x.id===b.dataset.vocabPron); if(v) pronOpen(v.en,'生词本'); }
       else if(b.dataset.vocabDetail){
         const box=$('vocabDetail-'+b.dataset.vocabDetail);
@@ -644,7 +644,7 @@ function bind(){
     if(/^[a-zA-Z']$/.test(e.key)){ e.preventDefault(); addLetterByKey(e.key); }
     else if(e.key==='Backspace'){ e.preventDefault(); undoAt(placed.length-1); }
     else if(e.key==='Enter'){ e.preventDefault(); pickWord(); }
-    else if(e.key===' '){ e.preventDefault(); if(wordCur) speak(wordCur[0]); }
+    else if(e.key===' '){ e.preventDefault(); if(wordCur) speak(wordCur[0],wordCur[1]); }
   });
 
   /* ---- 成长中心 ---- */
@@ -683,7 +683,7 @@ function bind(){
   $('srNext').addEventListener('click',()=>{ if(srPhase==='answered'){ srIdx++; srNextCard(); } });
 
   $('dcStart').addEventListener('click',dcStart);
-  $('dcSpeak').addEventListener('click',()=>{ if(dcCurrent) speak(dcCurrent.en); });
+  $('dcSpeak').addEventListener('click',()=>{ if(dcCurrent) speak(dcCurrent.en,dcCurrent.cn); });
   $('dcInput').addEventListener('keydown',e=>{
     if(e.key!=='Enter'||e.isComposing) return;
     e.preventDefault(); if(e.stopPropagation) e.stopPropagation();

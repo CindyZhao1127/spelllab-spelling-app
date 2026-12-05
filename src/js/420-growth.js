@@ -72,7 +72,7 @@ function srNextCard(){
   $('srActions').hidden=true; $('srFeedback').textContent=''; $('srFeedback').className='gfeedback';
   $('srBar').style.width=Math.round(srIdx/srQueue.length*100)+'%';
   try{ $('srInput').focus(); }catch(e){}
-  speak(srCurrent.en);
+  speak(srCurrent.en,srCurrent.cn);
 }
 function srSubmit(){
   if(srPhase!=='ask'||!srCurrent) return;

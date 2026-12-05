@@ -74,7 +74,7 @@ function renderChunkCards(){
 }
 function chunkReveal(i){
   const c=chunkList[i]; if(!c) return;
-  c.revealed=true; SFX.flip(); speak(c.en);
+  c.revealed=true; SFX.flip(); speak(c.en,c.cn);
   renderChunkCards(); updateChunkMain();
 }
 function chunkStartPractice(){
@@ -128,14 +128,17 @@ function chunkNextQuestion(delta){
   startChunk();
 }
 function chunkSpeak(){
-  if(chunkPhase===1 && chunkList[chunkIdx]) speak(chunkList[chunkIdx].en);
-  else speak(currentQuestion().q.en);
+  if(chunkPhase===1 && chunkList[chunkIdx]){
+    const c=chunkList[chunkIdx]; speak(c.en,c.cn);
+  }else{
+    const q=currentQuestion().q; speak(q.en,q.cn);
+  }
 }
 function chunkHint(){
   if(chunkPhase===0){
     chunkList.forEach(c=>c.revealed=true);
     SFX.flip(); renderChunkCards(); updateChunkMain();
-    speak(currentQuestion().q.en);
+    const q=currentQuestion().q; speak(q.en,q.cn);
     toast('已翻开全部短语','ok');
   }else hintCurrent();
 }

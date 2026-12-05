@@ -2549,8 +2549,9 @@ body.td-typing #typingView { height: 100%; }
         <div class="setting-row"><span>朗读口音 / 拼读标准</span><span class="sel"><select id="accentSel"><option value="uk">英式 UK</option><option value="us">美式 US</option></select></span></div>
         <div class="subtle" style="margin-top:8px">统一控制朗读发音与拼读音节切分（音节数据来自 soundwhy.com）。如 marathon：英式 ma / ra / thon，美式 mar / a / thon。</div>
         <div class="setting-row"><span>拼完句子后自动朗读整句</span><button class="switch" data-set="speakOnFinish" id="swSpeakOnFinish"></button></div>
+        <div class="setting-row"><span>朗读英文后跟读中文意思</span><button class="switch" data-set="speakChinese" id="swSpeakChinese"></button></div>
         <div class="setting-row"><span>朗读延迟 <b id="speakDelayVal">120</b> ms</span><input class="rate" type="range" id="speakDelayRange" min="0" max="600" step="20" value="120"></div>
-        <div class="subtle" style="margin-top:8px">完成音效播完后朗读完整英文句子；默认 120ms，调到 0 可几乎立即朗读。成功卡片上也能重听。</div>
+        <div class="subtle" style="margin-top:8px">完成音效播完后朗读完整英文句子；默认 120ms，调到 0 可几乎立即朗读。成功卡片上也能重听。打开「跟读中文意思」后，每次朗读英文会接着用中文语音读出释义（需系统装有中文语音）。</div>
         <div class="setting-row"><span>练习计时方式</span><span class="sel"><select id="timerModeSel"><option value="count">只显示用时</option><option value="countdown">倒计时</option></select></span></div>
         <div class="setting-row"><span>难度</span><span class="sel"><select id="difficultySel"><option value="easy">简单</option><option value="normal">正常</option><option value="hard">困难</option></select></span></div>
         <div class="subtle" style="margin-top:8px">简单 120 秒 / 两级提示 / 多露 1 个字母；正常 60 秒 / 两级提示；困难 35 秒 / 只有首字母提示。选「倒计时」时到点自动显示答案，选「只显示用时」不限时。</div>
@@ -3697,7 +3698,7 @@ const KEY = 'spelllab.state.v1';
 const DEFAULT_STATE = {
   progress:{}, wrong:[], wordStats:{}, history:[], bestTimes:{},
   stats:{attempted:0,correct:0,streak:0,best:0,today:'',todayDone:0,todayRight:0,wordRight:0},
-  settings:{showHints:true,speakOnFinish:true,speakDelayMs:120,ignoreCase:true,smart:true,
+  settings:{showHints:true,speakOnFinish:true,speakDelayMs:120,speakChinese:false,ignoreCase:true,smart:true,
     rate:0.9,sound:true,volume:0.35,letterBoxes:true,revealLetters:0,wordGap:22,
     timerMode:'count',difficulty:'normal',autoVocab:true,askResume:true,askNextUnit:true,accent:'uk',
     showGrammar:false,wordLetterOrder:'auto',showPhonetic:true,dailyNewWords:20},
@@ -4031,6 +4032,8 @@ function normalizeState(s){
   st.showGrammar=!!st.showGrammar;
   st.wordGap=Math.max(10,Math.min(44,Number(st.wordGap)||22));
   st.speakDelayMs=Math.max(0,Math.min(600,Number(st.speakDelayMs)||0));
+  /* 中文跟读默认关闭，老存档不会突然多读一段 */
+  st.speakChinese=!!st.speakChinese;
   st.revealLetters=Math.max(0,Math.min(3,Number(st.revealLetters)||0));
   /* 字母块顺序：auto=不熟时顺序提示、掌握后打乱；老存档默认 auto */
   if(['auto','ordered','shuffle'].indexOf(st.wordLetterOrder)<0) st.wordLetterOrder='auto';
@@ -4705,7 +4708,12 @@ function speakLang(text, lang, rate){
     synth.speak(u);
   }catch(e){ toast('朗读暂不可用','bad'); }
 }
-function speak(text){ speakLang(text, englishLang()); }
+/* 读英文；传入中文释义且开启 speakChinese 时，接着用中文语音读一遍意思。
+   两次朗读交给语音引擎排队，不 cancel，避免打断正在播的英文。 */
+function speak(text, cn){
+  speakLang(text, englishLang());
+  if(cn && state.settings.speakChinese) speakLang(cn, 'zh-CN', 0.95);
+}
 function tokenize(en,hints,cn){
   const raw = String(en).match(/[A-Za-z][A-Za-z'-]*|[^A-Za-z\s]/g) || [];
   let hi=0;
@@ -5117,7 +5125,7 @@ function finishQuestion(){
   renderHeader(); renderDrawer(); updateChunkMain();
   if(state.settings.speakOnFinish && mode!=='word'){
     const en=cq.q.en;
-    setTimeout(()=>speak(en),Number(state.settings.speakDelayMs)||0);
+    setTimeout(()=>speak(en,cq.q.cn),Number(state.settings.speakDelayMs)||0);
   }
   snapshotSession();
   const total=order().length||1;
@@ -5561,7 +5569,7 @@ function renderChunkCards(){
 }
 function chunkReveal(i){
   const c=chunkList[i]; if(!c) return;
-  c.revealed=true; SFX.flip(); speak(c.en);
+  c.revealed=true; SFX.flip(); speak(c.en,c.cn);
   renderChunkCards(); updateChunkMain();
 }
 function chunkStartPractice(){
@@ -5615,14 +5623,17 @@ function chunkNextQuestion(delta){
   startChunk();
 }
 function chunkSpeak(){
-  if(chunkPhase===1 && chunkList[chunkIdx]) speak(chunkList[chunkIdx].en);
-  else speak(currentQuestion().q.en);
+  if(chunkPhase===1 && chunkList[chunkIdx]){
+    const c=chunkList[chunkIdx]; speak(c.en,c.cn);
+  }else{
+    const q=currentQuestion().q; speak(q.en,q.cn);
+  }
 }
 function chunkHint(){
   if(chunkPhase===0){
     chunkList.forEach(c=>c.revealed=true);
     SFX.flip(); renderChunkCards(); updateChunkMain();
-    speak(currentQuestion().q.en);
+    const q=currentQuestion().q; speak(q.en,q.cn);
     toast('已翻开全部短语','ok');
   }else hintCurrent();
 }
@@ -5853,7 +5864,7 @@ function judgeWord(){
     saveState(true);
     $('wordFeedback').textContent='拼对了！ '+en+'  '+(wordCur[1]||''); $('wordFeedback').className='feedback ok';
     document.querySelectorAll('.letter-slot').forEach(x=>x.classList.add('ok'));
-    speak(en); renderHeader(); renderDrawer();
+    speak(en,wordCur[1]); renderHeader(); renderDrawer();
     showWordExamples(en,false);   // 答对后展开例句巩固，不算提示
     $('wNext').textContent='下一个单词';
   }else{
@@ -5896,7 +5907,7 @@ function showWordAnswer(){
   $('wordFeedback').textContent='答案：'+wordCur[0]+'（'+wordCur[1]+'）· 记住它，下次自己拼';
   $('wordFeedback').className='feedback ok';
   drawLetterBank(); drawWordSlots();
-  speak(wordCur[0]);
+  speak(wordCur[0],wordCur[1]);
   showWordExamples(wordCur[0],false);
   $('wNext').textContent='下一个单词';
 }
@@ -8627,7 +8638,7 @@ function phShow(){
   const first=$('phSlots').querySelector('input');
   if(first) first.focus(); else { try{ $('phInput').focus(); }catch(e){} }
 }
-function phSpeak(){ if(phLast && typeof speak==='function') speak(phLast[0]); }
+function phSpeak(){ if(phLast && typeof speak==='function') speak(phLast[0],phLast[1]); }
 /* 当前拼读词是否已在生词本 */
 function phInVocab(){
   if(!phLast) return false;
@@ -8756,7 +8767,7 @@ function renderDrawer(){
   $('wrongList').innerHTML=state.wrong.length?state.wrong.slice().reverse().slice(0,12).map(w=>
     '<div class="wrong-item"><button data-wrong="'+esc(w.id)+'">'+esc(w.cn)+'</button><span style="color:var(--muted)">去练习</span></div>'
   ).join(''):'<div class="empty">还没有错题，保持住！</div>';
-  [['swHints','showHints'],['swSpeakOnFinish','speakOnFinish'],['swCase','ignoreCase'],
+  [['swHints','showHints'],['swSpeakOnFinish','speakOnFinish'],['swSpeakChinese','speakChinese'],['swCase','ignoreCase'],
    ['swPhonetic','showPhonetic'],['swSmart','smart'],['swSound','sound'],['swLetterBoxes','letterBoxes'],
    ['swAutoVocab','autoVocab'],['swAskResume','askResume'],['swAskNextUnit','askNextUnit']].forEach(([el,k])=>{
     $(el).classList.toggle('on',!!state.settings[k]);
@@ -9151,7 +9162,7 @@ function bind(){
     saveState(true);
     if(typeof phShow==='function' && phLesson && phLast && !phSolved)
       phBuildSlots(phLast[0], $('phMode')&&$('phMode').value==='read');
-    if(typeof speak==='function' && phLast) speak(phLast[0]);
+    if(typeof speak==='function' && phLast) speak(phLast[0],phLast[1]);
   };
   if($('accentSel')) $('accentSel').addEventListener('change',e=>setAccent(e.target.value));
   if($('accentSwitch')) $('accentSwitch').addEventListener('click',e=>{
@@ -9230,7 +9241,7 @@ function bind(){
     switch(b.id){
       case 'sPrev': gotoQuestion(-1); break;
       case 'sNext': gotoQuestion(1); break;
-      case 'sSpeak': speak(cq.q.en); break;
+      case 'sSpeak': speak(cq.q.en,cq.q.cn); break;
       case 'sPron': if(cq.q) pronOpen(cq.q.en,'句子练习'); break;
       case 'sStar': starQuestionWords(); break;
       case 'sHints': setSetting('showHints',!state.settings.showHints); break;
@@ -9244,7 +9255,7 @@ function bind(){
   $('toolbarWord').addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
     switch(b.id){
-      case 'wSpeak': if(wordCur) speak(wordCur[0]); break;
+      case 'wSpeak': if(wordCur) speak(wordCur[0],wordCur[1]); break;
       case 'wPron': if(wordCur) pronOpen(wordCur[0],'单词速记'); break;
       case 'wStar': starCurrentWord(); break;
       case 'wShuffle': pickWord(); break;
@@ -9280,7 +9291,7 @@ function bind(){
     const b=e.target.closest&&e.target.closest('[data-ex]');
     if(!b || !wordCur) return;
     const item=wordExamples(wordCur[0],3)[Number(b.dataset.ex)];
-    if(item) speak(item[0]);
+    if(item) speak(item[0],item[1]);
   });
   /* 整体词库：一键标记掌握 / 撤销，毕业的词不再进入自动复习 */
   if($('btnWordGraduate')) $('btnWordGraduate').addEventListener('click',()=>{
@@ -9320,7 +9331,7 @@ function bind(){
       case 'cMenu': openDrawer(true); break;
     }
   });
-  $('scSpeak').addEventListener('click',()=>speak(currentQuestion().q.en));
+  $('scSpeak').addEventListener('click',()=>{ const q=currentQuestion().q; speak(q.en,q.cn); });
   $('scNext').addEventListener('click',()=>{ if(mode==='chunk') chunkNextQuestion(1); else gotoQuestion(1); });
   /* 发音练习弹窗：开始 / 停止 / 再读一次 / 听标准发音 / 关闭 */
   if($('pronStart')) $('pronStart').addEventListener('click',pronStart);
@@ -9455,7 +9466,7 @@ function bind(){
   $('vocabList').addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('button');
     if(b){
-      if(b.dataset.vocabSpeak){ const v=state.vocab.find(x=>x.id===b.dataset.vocabSpeak); if(v) speak(v.en); }
+      if(b.dataset.vocabSpeak){ const v=state.vocab.find(x=>x.id===b.dataset.vocabSpeak); if(v) speak(v.en,v.cn); }
       else if(b.dataset.vocabPron){ const v=state.vocab.find(x=>x.id===b.dataset.vocabPron); if(v) pronOpen(v.en,'生词本'); }
       else if(b.dataset.vocabDetail){
         const box=$('vocabDetail-'+b.dataset.vocabDetail);
@@ -9685,7 +9696,7 @@ function bind(){
     if(/^[a-zA-Z']$/.test(e.key)){ e.preventDefault(); addLetterByKey(e.key); }
     else if(e.key==='Backspace'){ e.preventDefault(); undoAt(placed.length-1); }
     else if(e.key==='Enter'){ e.preventDefault(); pickWord(); }
-    else if(e.key===' '){ e.preventDefault(); if(wordCur) speak(wordCur[0]); }
+    else if(e.key===' '){ e.preventDefault(); if(wordCur) speak(wordCur[0],wordCur[1]); }
   });
 
   /* ---- 成长中心 ---- */
@@ -9724,7 +9735,7 @@ function bind(){
   $('srNext').addEventListener('click',()=>{ if(srPhase==='answered'){ srIdx++; srNextCard(); } });
 
   $('dcStart').addEventListener('click',dcStart);
-  $('dcSpeak').addEventListener('click',()=>{ if(dcCurrent) speak(dcCurrent.en); });
+  $('dcSpeak').addEventListener('click',()=>{ if(dcCurrent) speak(dcCurrent.en,dcCurrent.cn); });
   $('dcInput').addEventListener('keydown',e=>{
     if(e.key!=='Enter'||e.isComposing) return;
     e.preventDefault(); if(e.stopPropagation) e.stopPropagation();
@@ -9854,7 +9865,7 @@ function srNextCard(){
   $('srActions').hidden=true; $('srFeedback').textContent=''; $('srFeedback').className='gfeedback';
   $('srBar').style.width=Math.round(srIdx/srQueue.length*100)+'%';
   try{ $('srInput').focus(); }catch(e){}
-  speak(srCurrent.en);
+  speak(srCurrent.en,srCurrent.cn);
 }
 function srSubmit(){
   if(srPhase!=='ask'||!srCurrent) return;
@@ -9902,7 +9913,7 @@ function dcNextCard(){
   $('dcInput').hidden=false; $('dcInput').disabled=false; $('dcInput').value='';
   $('dcActions').hidden=true; $('dcFeedback').textContent=''; $('dcFeedback').className='gfeedback';
   try{ $('dcInput').focus(); }catch(e){}
-  speak(dcCurrent.en); dcRenderPanel();
+  speak(dcCurrent.en,dcCurrent.cn); dcRenderPanel();
 }
 function dcSubmit(){
   if(dcPhase!=='ask'||!dcCurrent) return;

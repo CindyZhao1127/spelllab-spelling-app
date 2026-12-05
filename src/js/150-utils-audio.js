@@ -43,7 +43,12 @@ function speakLang(text, lang, rate){
     synth.speak(u);
   }catch(e){ toast('朗读暂不可用','bad'); }
 }
-function speak(text){ speakLang(text, englishLang()); }
+/* 读英文；传入中文释义且开启 speakChinese 时，接着用中文语音读一遍意思。
+   两次朗读交给语音引擎排队，不 cancel，避免打断正在播的英文。 */
+function speak(text, cn){
+  speakLang(text, englishLang());
+  if(cn && state.settings.speakChinese) speakLang(cn, 'zh-CN', 0.95);
+}
 function tokenize(en,hints,cn){
   const raw = String(en).match(/[A-Za-z][A-Za-z'-]*|[^A-Za-z\s]/g) || [];
   let hi=0;

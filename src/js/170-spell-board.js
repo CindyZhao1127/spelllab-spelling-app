@@ -224,7 +224,7 @@ function finishQuestion(){
   renderHeader(); renderDrawer(); updateChunkMain();
   if(state.settings.speakOnFinish && mode!=='word'){
     const en=cq.q.en;
-    setTimeout(()=>speak(en),Number(state.settings.speakDelayMs)||0);
+    setTimeout(()=>speak(en,cq.q.cn),Number(state.settings.speakDelayMs)||0);
   }
   snapshotSession();
   const total=order().length||1;

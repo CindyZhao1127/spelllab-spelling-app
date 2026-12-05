@@ -28,7 +28,7 @@ function dcNextCard(){
   $('dcInput').hidden=false; $('dcInput').disabled=false; $('dcInput').value='';
   $('dcActions').hidden=true; $('dcFeedback').textContent=''; $('dcFeedback').className='gfeedback';
   try{ $('dcInput').focus(); }catch(e){}
-  speak(dcCurrent.en); dcRenderPanel();
+  speak(dcCurrent.en,dcCurrent.cn); dcRenderPanel();
 }
 function dcSubmit(){
   if(dcPhase!=='ask'||!dcCurrent) return;
