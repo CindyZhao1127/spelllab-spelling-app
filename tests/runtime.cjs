@@ -251,7 +251,7 @@ check('状态持久化', () => 'localStorage 字节数 ' + (store.get('spelllab.
 check('DOM id 引用无缺失', () => {
   const staticIds = new Set([...html.matchAll(/id="([A-Za-z0-9_-]+)"/g)].map(m => m[1]));
   const refs = [...new Set([...code.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(m => m[1]))];
-  const dynamic = new Set(['sPrev','sSpeak','sHints','sHint','sReset','sCheck','sNext','sMenu','sPaper','wSpeak','wStar','wShuffle','wAnswer','wNext','wMenu','wPaper','cPrev','cSpeak','cHint','cReset','cCheck','cNext','cMenu',
+  const dynamic = new Set(['sPrev','sSpeak','sHints','sHint','sReset','sCheck','sNext','sMenu','sPaper','wSpeak','wStar','wShuffle','wAnswer','wRetry','wNext','wMenu','wPaper','cPrev','cSpeak','cHint','cReset','cCheck','cNext','cMenu',
     // 打字小鸭集成模块：$() 内部自动加 td- 前缀，这些名字对应 td-xxx 实际 id
     'screenMenu','screenGame','starTotal','soundBtn','gameTitle','scoreVal','comboVal','accVal','stageInstruction','targetDisplay','progressText','keyboard','handHint','handHintDot','handHintText','resultModal','resultEmoji','resultTitle','resultStars','resultDetail','helpModal','legend','modeGrid','backBtn','brandHome','againBtn','menuBtn','helpBtn','helpCloseBtn',
     'skinBtn','blindBtn','heroDuck','streakVal','checkinTip','duckStage','duckCount','duckInfo','feedBtn','calPrev','calNext','calTitle','calGrid','badgeBtn','badgeCount','levelBtn','badgeModal','badgeGrid','badgeCloseBtn','levelModal','levelList','levelCloseBtn','toast','app','root','screenMenu',

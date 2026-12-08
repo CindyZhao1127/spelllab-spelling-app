@@ -1845,6 +1845,34 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
     return '自动兑换净扣 0 / 普通奖扣 10 且待兑换 / 未解锁可直接标记已兑换';
   });
 
+  check('抽奖揭晓后显示本次真实消耗：自动兑换为免费、普通奖为实扣', () => {
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      state.plan.points=200;
+      state.lottery=clone(DEFAULT_LOTTERY);
+      state.lottery.prizes=[{id:'auto',name:'再抽一次',prob:100,autoRedeem:true}];
+      state.lottery.daily={date:today(),draws:0,won:false,afterWin:0,wins:0,afterDouble:0};
+      const free=finishSpin({prize:'再抽一次',index:0,color:'#fff',cost:0,
+        autoRedeem:true,points:200});
+      const freeLine=$('wheelCostLine').innerHTML;
+      state.lottery.prizes=[{id:'gift',name:'贴纸',prob:100,autoRedeem:false}];
+      state.lottery.daily={date:today(),draws:0,won:false,afterWin:0,wins:0,afterDouble:0};
+      finishSpin({prize:'贴纸',index:0,color:'#fff',cost:10,autoRedeem:false,points:190});
+      const paidLine=$('wheelCostLine').innerHTML;
+      /* 下一次开盒要恢复成预估消耗，不能停在「免费」 */
+      openWheel();
+      const nextLine=$('wheelCostLine').innerHTML;
+      state.lottery=clone(DEFAULT_LOTTERY); state.plan.points=0;
+      return {freeLine:freeLine,paidLine:paidLine,nextLine:nextLine};
+    })())`));
+    assert(o.freeLine.indexOf('0') >= 0 && o.freeLine.indexOf('免费') >= 0,
+      '自动兑换应显示本次实扣 0 分免费: '+o.freeLine);
+    assert(o.paidLine.indexOf('10') >= 0 && o.paidLine.indexOf('免费') < 0,
+      '普通奖应显示实扣 10 分: '+o.paidLine);
+    assert(o.nextLine.indexOf('本次消耗') >= 0,
+      '下一次开盒应恢复预估消耗显示: '+o.nextLine);
+    return '免费奖显示「本次实扣 0 分 · 免费」· 普通奖显示实扣 10 · 下次开盒恢复预估';
+  });
+
   check('「再抽一次」不算中奖：不锁定谢谢参与、不触发下次翻倍', () => {
     const o = JSON.parse(run(`JSON.stringify((function(){
       state.lottery.cost=10; state.plan.points=1000;
@@ -2532,6 +2560,45 @@ function newLotteryDay(){ run("state.lottery.daily={date:today(),draws:0,won:fal
       '按钮未循环切换或文案未更新：'+JSON.stringify(o));
     assert(o.hasHandler && o.afterClick==='shuffle', '点击按钮未切换设置：'+JSON.stringify(o));
     return '新词顺序 → 2 次答对后打乱 · 卡片按钮循环切换自动/顺序/打乱 · 老存档默认 auto';
+  });
+
+  check('单词速记重试：看答案后清空重拼，保留提示状态不重复计分', () => {
+    assert(/id="wRetry"/.test(run('$("toolbarWord").innerHTML')),
+      '单词工具条缺少重试按钮 wRetry');
+    const o = JSON.parse(run(`JSON.stringify((function(){
+      var oldW=wordCur, oldSolved=wordSolved, oldAssist=wordAssisted;
+      var oldStats=JSON.parse(JSON.stringify(state.wordStats));
+      var oldPoints=state.plan.points, oldPer=state.plan.perCorrect;
+      var en='button';
+      state.settings.wordLetterOrder='ordered';
+      wordCur=[en,'按钮']; renderWord();
+      state.plan.points=100; state.plan.perCorrect=5;
+      showWordAnswer();
+      var locked=letters.every(function(l){return l.used;});
+      var assistedAfterAnswer=wordAssisted;
+      var solvedAfterAnswer=wordSolved;
+      var ok=retryWord();
+      var cleared=letters.every(function(l){return !l.used;}) && placed.length===0;
+      var unsolvedAfterRetry=wordSolved===false;
+      var assistedKept=wordAssisted===true;
+      /* 重试拼对：因为本轮看过答案，不应再发「一次拼对」的积分 */
+      letters.forEach(function(l,i){ l.used=true; });
+      placed=letters.map(function(l){return l.id;});
+      judgeWord();
+      var pointsAfter=state.plan.points;
+      var solvedByRetry=wordSolved;
+      state.plan.perCorrect=oldPer; state.plan.points=oldPoints;
+      state.wordStats=oldStats; wordCur=oldW;
+      wordSolved=oldSolved; wordAssisted=oldAssist;
+      return {locked:locked,solvedAfterAnswer:solvedAfterAnswer,assistedAfterAnswer:assistedAfterAnswer,
+        ok:ok,cleared:cleared,unsolvedAfterRetry:unsolvedAfterRetry,assistedKept:assistedKept,
+        pointsAfter:pointsAfter,solvedByRetry:solvedByRetry};
+    })())`));
+    assert(o.locked && o.solvedAfterAnswer, '看答案后字母块应锁定：'+JSON.stringify(o));
+    assert(o.ok && o.cleared && o.unsolvedAfterRetry, '重试应清空字母块并解锁：'+JSON.stringify(o));
+    assert(o.assistedKept, '重试应保留本轮「已看提示」状态：'+JSON.stringify(o));
+    assert(o.solvedByRetry && o.pointsAfter===100, '重试拼对不应再发积分：'+JSON.stringify(o));
+    return '看答案后重试清空重拼 · 保留提示状态 · 拼对不再重复计分';
   });
 
   check('单词详细释义：默认常用义，按钮展开多义项，生词本也有入口', () => {

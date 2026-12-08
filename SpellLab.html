@@ -2965,7 +2965,7 @@ body.td-typing #typingView { height: 100%; }
 <div class="wheel-mask" id="wheelMask" hidden>
   <div class="wheel-dialog" role="dialog" aria-modal="true">
     <div class="dialog-head"><h3>惊喜盲盒</h3><button class="dialog-close" id="btnWheelClose" aria-label="关闭">&times;</button></div>
-    <div class="wheel-meta"><span>当前积分 <b id="wheelPoints">0</b></span><span>本次消耗 <b id="wheelCost">10</b> 分</span><span>今日 <b id="wheelDaily">0/3</b> 次</span></div>
+    <div class="wheel-meta"><span>当前积分 <b id="wheelPoints">0</b></span><span id="wheelCostLine">本次消耗 <b id="wheelCost">10</b> 分</span><span>今日 <b id="wheelDaily">0/3</b> 次</span></div>
     <div class="wheel-stage">
       <!-- 盲盒视觉主体 -->
       <div class="box-scene" id="boxScene">
@@ -4878,6 +4878,7 @@ function renderToolbars(){
     tb('wStar','star','把这个词加入生词本')+
     tb('wShuffle','shuffle','换一个单词')+
     tb('wAnswer','key','看答案')+
+    tb('wRetry','refresh','重试当前单词：清空字母块再拼一遍')+
     '<div class="sep"></div>'+
     '<button class="tb-main" id="wNext">下一个单词</button>'+
     '<div class="sep"></div>'+
@@ -5886,6 +5887,23 @@ function judgeWord(){
       drawLetterBank(); drawWordSlots();
     },520);
   }
+}
+/* 重试当前单词：看答案 / 拼错后也能清空字母块再记几遍。
+   重试沿用本轮的 wordAssisted（看过答案或提示的不会再按「一次拼对」发积分），
+   但重新计时、清掉错误高亮，让孩子真的再拼一遍而不是只看答案。 */
+function retryWord(){
+  if(!wordCur) return false;
+  const assisted=!!wordAssisted;
+  renderWord();                       // 重置字母块 / 锁定 / 反馈 / 例句 / 详细释义
+  wordAssisted=assisted;              // renderWord 会清掉，这里恢复本轮提示状态
+  questionStartedAt=Date.now(); questionMistakes=0;
+  $('wordFeedback').textContent=assisted
+    ? '再试一遍 · 这次自己拼出来（本轮已看提示，不再计分）'
+    : '再拼一遍，巩固一下';
+  $('wordFeedback').className='feedback';
+  startQuestionTimer(); snapshotSession();
+  SFX.step();
+  return true;
 }
 function showWordAnswer(){
   if(!wordCur || wordSolved) return;
@@ -7983,7 +8001,8 @@ function syncWheelButtons(){
       (doubling?'，本次消耗 '+cost+' 分。':'。'):
     doubling? '已触发翻倍：本次消耗 '+cost+' 分。':'';
   $('wheelPoints').textContent=points;
-  $('wheelCost').textContent=cost;
+  if($('wheelCostLine')) $('wheelCostLine').innerHTML='本次消耗 <b id="wheelCost">'+cost+'</b> 分';
+  else $('wheelCost').textContent=cost;
   if($('wheelDaily')) $('wheelDaily').textContent=d.draws;
   if($('btnSpin')) $('btnSpin').textContent=capped?(doubling?'再抽一次（翻倍）':'继续抽奖'):'开始抽奖';
 }
@@ -8053,6 +8072,15 @@ function finishSpin(res){
      与标签，不触碰 transform，圆盘仍停在结果角度。 */
   wheelHit=res.index; renderWheel();
   syncWheelButtons();
+  /* 揭晓后把「本次消耗」从预估改成这次真实扣掉的分：自动兑换（如再抽一次）
+     实际扣 0，显示「本次实扣 0 分 · 免费」，避免孩子误以为被扣了积分。
+     下一次开盒 openWheel → syncWheelButtons 会重新显示预估消耗。 */
+  if($('wheelCostLine')){
+    const real=Number(res.cost)||0;
+    $('wheelCostLine').innerHTML=res.autoRedeem
+      ? '本次实扣 <b>0</b> 分 · 免费'
+      : '本次实扣 <b>'+real+'</b> 分';
+  }
   $('wheelResult').textContent=(res.index>=0?'恭喜抽中：':'本次结果：')+res.prize;
   $('wheelResult').className='wheel-result win';
   $('wheelPrizeTag').textContent=res.autoRedeem?'自动兑换 · 不扣分':
@@ -9260,6 +9288,7 @@ function bind(){
       case 'wStar': starCurrentWord(); break;
       case 'wShuffle': pickWord(); break;
       case 'wAnswer': showWordAnswer(); break;
+      case 'wRetry': retryWord(); break;
       case 'wNext': pickWord(); break;
       case 'wPaper': goPaperDict(); break;
       case 'wMenu': openDrawer(true); break;

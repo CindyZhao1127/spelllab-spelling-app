@@ -109,6 +109,7 @@ function renderToolbars(){
     tb('wStar','star','把这个词加入生词本')+
     tb('wShuffle','shuffle','换一个单词')+
     tb('wAnswer','key','看答案')+
+    tb('wRetry','refresh','重试当前单词：清空字母块再拼一遍')+
     '<div class="sep"></div>'+
     '<button class="tb-main" id="wNext">下一个单词</button>'+
     '<div class="sep"></div>'+

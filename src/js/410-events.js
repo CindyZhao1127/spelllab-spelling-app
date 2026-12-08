@@ -208,6 +208,7 @@ function bind(){
       case 'wStar': starCurrentWord(); break;
       case 'wShuffle': pickWord(); break;
       case 'wAnswer': showWordAnswer(); break;
+      case 'wRetry': retryWord(); break;
       case 'wNext': pickWord(); break;
       case 'wPaper': goPaperDict(); break;
       case 'wMenu': openDrawer(true); break;

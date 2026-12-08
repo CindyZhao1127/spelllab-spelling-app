@@ -233,6 +233,23 @@ function judgeWord(){
     },520);
   }
 }
+/* 重试当前单词：看答案 / 拼错后也能清空字母块再记几遍。
+   重试沿用本轮的 wordAssisted（看过答案或提示的不会再按「一次拼对」发积分），
+   但重新计时、清掉错误高亮，让孩子真的再拼一遍而不是只看答案。 */
+function retryWord(){
+  if(!wordCur) return false;
+  const assisted=!!wordAssisted;
+  renderWord();                       // 重置字母块 / 锁定 / 反馈 / 例句 / 详细释义
+  wordAssisted=assisted;              // renderWord 会清掉，这里恢复本轮提示状态
+  questionStartedAt=Date.now(); questionMistakes=0;
+  $('wordFeedback').textContent=assisted
+    ? '再试一遍 · 这次自己拼出来（本轮已看提示，不再计分）'
+    : '再拼一遍，巩固一下';
+  $('wordFeedback').className='feedback';
+  startQuestionTimer(); snapshotSession();
+  SFX.step();
+  return true;
+}
 function showWordAnswer(){
   if(!wordCur || wordSolved) return;
   wordAssisted=true;

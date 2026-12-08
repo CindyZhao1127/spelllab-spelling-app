@@ -153,7 +153,8 @@ function syncWheelButtons(){
       (doubling?'，本次消耗 '+cost+' 分。':'。'):
     doubling? '已触发翻倍：本次消耗 '+cost+' 分。':'';
   $('wheelPoints').textContent=points;
-  $('wheelCost').textContent=cost;
+  if($('wheelCostLine')) $('wheelCostLine').innerHTML='本次消耗 <b id="wheelCost">'+cost+'</b> 分';
+  else $('wheelCost').textContent=cost;
   if($('wheelDaily')) $('wheelDaily').textContent=d.draws;
   if($('btnSpin')) $('btnSpin').textContent=capped?(doubling?'再抽一次（翻倍）':'继续抽奖'):'开始抽奖';
 }
@@ -223,6 +224,15 @@ function finishSpin(res){
      与标签，不触碰 transform，圆盘仍停在结果角度。 */
   wheelHit=res.index; renderWheel();
   syncWheelButtons();
+  /* 揭晓后把「本次消耗」从预估改成这次真实扣掉的分：自动兑换（如再抽一次）
+     实际扣 0，显示「本次实扣 0 分 · 免费」，避免孩子误以为被扣了积分。
+     下一次开盒 openWheel → syncWheelButtons 会重新显示预估消耗。 */
+  if($('wheelCostLine')){
+    const real=Number(res.cost)||0;
+    $('wheelCostLine').innerHTML=res.autoRedeem
+      ? '本次实扣 <b>0</b> 分 · 免费'
+      : '本次实扣 <b>'+real+'</b> 分';
+  }
   $('wheelResult').textContent=(res.index>=0?'恭喜抽中：':'本次结果：')+res.prize;
   $('wheelResult').className='wheel-result win';
   $('wheelPrizeTag').textContent=res.autoRedeem?'自动兑换 · 不扣分':
